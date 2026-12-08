@@ -1,0 +1,183 @@
+/**
+ * Three cameras, cycled with C / gamepad Y:
+ *  - chase:   behind the aircraft, swinging round smoothly as it turns; the horizon stays level.
+ *  - cockpit: the pilot's eye (aircraft.eyeOffset), turning and rolling with the aircraft.
+ *  - orbit:   a free camera circling the aircraft; it stays where you leave it. Works while paused.
+ * Drag the mouse or use the right stick to look around; the wheel zooms the chase and orbit cameras.
+ * Every camera follows aircraft.object3d (the smoothed render transform), never the physics state.
+ */
+import { Euler, MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import type { Aircraft, CameraRig, World } from '../core/contracts';
+import type { LookInput } from '../input/gameInput';
+
+export type CameraMode = 'chase' | 'cockpit' | 'orbit';
+const MODES: CameraMode[] = ['chase', 'cockpit', 'orbit'];
+
+/** Radians per pixel of mouse drag. */
+const DRAG_RATE = 0.005;
+/** Radians per second at full right-stick deflection (chase and orbit). */
+const STICK_RATE = 2.2;
+/** Cockpit: right stick maps straight to a view angle, up to these limits. */
+const COCKPIT_MAX_YAW = MathUtils.degToRad(150);
+const COCKPIT_MAX_PITCH = MathUtils.degToRad(60);
+/** Seconds for the chase camera to swing round behind the aircraft. */
+const CHASE_YAW_LAG = 0.45;
+/** Seconds for a released look to ease back to centre. */
+const LOOK_RETURN = 0.35;
+/** Keep cameras this far above the ground or water, meters. */
+const CLEARANCE = 1.5;
+
+const FOV: Record<CameraMode, number> = { chase: 60, cockpit: 72, orbit: 60 };
+const NEAR: Record<CameraMode, number> = { chase: 0.3, cockpit: 0.05, orbit: 0.3 };
+
+/** 1 − e^(−dt/τ): the fraction to move toward a target this frame for time constant τ. */
+const follow = (dt: number, tau: number) => 1 - Math.exp(-dt / tau);
+/** Shortest signed angle from a to b. */
+const angleTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+export class FlightCameras implements CameraRig {
+  readonly camera = new PerspectiveCamera(FOV.chase, 1, NEAR.chase, 40_000);
+
+  get mode(): CameraMode {
+    return MODES[this.modeIndex];
+  }
+
+  private modeIndex = 0;
+  private initialized = false;
+
+  // chase
+  private chaseYaw = 0;
+  private chasePitch = 0;
+  private chaseDistance = 14;
+  // orbit
+  private orbitYaw = 0;
+  private orbitElevation = 0.25;
+  private orbitDistance = 22;
+  // look offsets (chase and cockpit), eased back to zero when released
+  private lookYaw = 0;
+  private lookPitch = 0;
+
+  private readonly target = new Vector3();
+  private readonly forward = new Vector3();
+  private readonly offset = new Vector3();
+  private readonly lookQuat = new Quaternion();
+  private readonly lookEuler = new Euler(0, 0, 0, 'YXZ');
+
+  constructor(
+    private readonly look: LookInput,
+    private readonly world: World,
+  ) {}
+
+  cycle(): void {
+    this.modeIndex = (this.modeIndex + 1) % MODES.length;
+    if (this.mode === 'orbit') {
+      // start the orbit where the chase camera would be, so the switch doesn't jump
+      this.orbitYaw = this.chaseYaw;
+      this.orbitElevation = 0.25;
+    }
+    this.lookYaw = 0;
+    this.lookPitch = 0;
+    this.camera.fov = FOV[this.mode];
+    this.camera.near = NEAR[this.mode];
+    this.camera.updateProjectionMatrix();
+  }
+
+  update(dt: number, aircraft: Aircraft): void {
+    const o = aircraft.object3d;
+    // Aircraft heading/pitch as camera angles: yaw θ puts "behind" at (sin θ, 0, cos θ).
+    this.forward.set(0, 0, -1).applyQuaternion(o.quaternion);
+    const yaw = Math.atan2(-this.forward.x, -this.forward.z);
+    const pitch = Math.asin(MathUtils.clamp(this.forward.y, -1, 1));
+    if (!this.initialized) {
+      this.chaseYaw = yaw;
+      this.chasePitch = pitch;
+      this.initialized = true;
+    }
+    this.chaseYaw += angleTo(this.chaseYaw, yaw) * follow(dt, CHASE_YAW_LAG);
+    this.chasePitch += (pitch - this.chasePitch) * follow(dt, CHASE_YAW_LAG);
+
+    const l = this.look;
+    if (l.recenter) {
+      this.lookYaw = 0;
+      this.lookPitch = 0;
+    }
+
+    switch (this.mode) {
+      case 'chase':
+        this.updateLookOffsets(dt, Math.PI, 1.2);
+        this.chaseDistance = MathUtils.clamp(this.chaseDistance * Math.exp(l.zoom * 0.15), 6, 80);
+        this.target.copy(o.position).y += 1;
+        this.placeOnSphere(
+          this.chaseYaw + this.lookYaw,
+          0.18 - 0.35 * this.chasePitch + this.lookPitch,
+          this.chaseDistance,
+        );
+        break;
+
+      case 'orbit':
+        this.orbitYaw += -l.dragX * DRAG_RATE - l.stickX * STICK_RATE * dt;
+        this.orbitElevation = MathUtils.clamp(
+          this.orbitElevation + l.dragY * DRAG_RATE + l.stickY * STICK_RATE * dt,
+          -0.4,
+          1.45,
+        );
+        this.orbitDistance = MathUtils.clamp(this.orbitDistance * Math.exp(l.zoom * 0.15), 5, 300);
+        if (l.recenter) {
+          this.orbitYaw = this.chaseYaw;
+          this.orbitElevation = 0.25;
+        }
+        this.target.copy(o.position).y += 1;
+        this.placeOnSphere(this.orbitYaw, this.orbitElevation, this.orbitDistance);
+        break;
+
+      case 'cockpit': {
+        if (l.stickX !== 0 || l.stickY !== 0) {
+          this.lookYaw = -l.stickX * COCKPIT_MAX_YAW;
+          this.lookPitch = -l.stickY * COCKPIT_MAX_PITCH;
+        } else {
+          this.updateLookOffsets(dt, COCKPIT_MAX_YAW, COCKPIT_MAX_PITCH);
+        }
+        this.offset.copy(aircraft.eyeOffset).applyQuaternion(o.quaternion);
+        this.camera.position.copy(o.position).add(this.offset);
+        this.lookEuler.set(this.lookPitch, this.lookYaw, 0);
+        this.lookQuat.setFromEuler(this.lookEuler);
+        this.camera.quaternion.copy(o.quaternion).multiply(this.lookQuat);
+        break;
+      }
+    }
+  }
+
+  resize(width: number, height: number): void {
+    this.camera.aspect = width / Math.max(1, height);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Chase/cockpit look: mouse drag moves the view while held; the stick turns it at a rate (chase).
+   * Once nothing is held, the view eases back to centre.
+   */
+  private updateLookOffsets(dt: number, maxYaw: number, maxPitch: number): void {
+    const l = this.look;
+    const sign = this.mode === 'cockpit' ? 1 : -1; // cockpit turns the head; chase swings the camera round
+    this.lookYaw += sign * -l.dragX * DRAG_RATE + -l.stickX * STICK_RATE * dt;
+    this.lookPitch += sign * -l.dragY * DRAG_RATE + -l.stickY * STICK_RATE * dt;
+    this.lookYaw = MathUtils.clamp(this.lookYaw, -maxYaw, maxYaw);
+    this.lookPitch = MathUtils.clamp(this.lookPitch, -maxPitch, maxPitch);
+    if (!l.dragging && l.stickX === 0 && l.stickY === 0) {
+      const k = follow(dt, LOOK_RETURN);
+      this.lookYaw -= this.lookYaw * k;
+      this.lookPitch -= this.lookPitch * k;
+    }
+  }
+
+  /** Put the camera on a sphere round `target` (yaw θ: behind = (sin θ, ·, cos θ)), above ground, looking at it. */
+  private placeOnSphere(yaw: number, elevation: number, distance: number): void {
+    const cosE = Math.cos(elevation);
+    const p = this.camera.position;
+    p.set(Math.sin(yaw) * cosE, Math.sin(elevation), Math.cos(yaw) * cosE).multiplyScalar(distance).add(this.target);
+    const floor = Math.max(this.world.heightAt(p.x, p.z), this.world.waterLevelAt(p.x, p.z) ?? -Infinity) + CLEARANCE;
+    if (p.y < floor) p.y = floor;
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(this.target);
+  }
+}

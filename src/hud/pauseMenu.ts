@@ -3,6 +3,7 @@
  * settings. Buttons fire the same actions as the keys, through GameInput.trigger.
  */
 import { saveSettings, settings } from '../core/settings';
+import type { Activities } from '../activities/activities';
 import type { GameInput } from '../input/gameInput';
 import './hud.css';
 
@@ -13,6 +14,7 @@ const KEYBOARD: [string, string][] = [
   ['Throttle', '<kbd>R</kbd> more <kbd>F</kbd> less'],
   ['Pitch trim', '<kbd>T</kbd> nose down <kbd>G</kbd> nose up'],
   ['Camera', '<kbd>C</kbd> change · drag to look · scroll to zoom'],
+  ['Map', '<kbd>M</kbd> full map'],
   ['Pause · Reset', '<kbd>Esc</kbd> or <kbd>P</kbd> · <kbd>⌫</kbd>'],
 ];
 const GAMEPAD: [string, string][] = [
@@ -21,7 +23,7 @@ const GAMEPAD: [string, string][] = [
   ['Throttle', '<kbd>RB</kbd> more <kbd>LB</kbd> less'],
   ['Pitch trim', 'D-pad <kbd>↑</kbd> nose down <kbd>↓</kbd> nose up'],
   ['Look', 'Right stick · click to recentre'],
-  ['Camera', '<kbd>Y</kbd>'],
+  ['Camera · Map', '<kbd>Y</kbd> · <kbd>X</kbd>'],
   ['Pause · Reset', '<kbd>Menu</kbd> · <kbd>View</kbd>'],
 ];
 const table = (rows: [string, string][]) =>
@@ -36,6 +38,7 @@ export class PauseMenu {
   constructor(
     root: HTMLElement,
     private readonly input: GameInput,
+    private readonly activities: Activities,
   ) {
     this.el = document.createElement('div');
     this.el.className = 'menu';
@@ -48,6 +51,8 @@ export class PauseMenu {
           <button class="btn primary" data-go></button>
           <button class="btn" data-reset>Reset flight</button>
         </div>
+        <h2>Fly</h2>
+        <div class="acts" data-acts></div>
         <div class="cols"><div><h2>Keyboard</h2>${table(KEYBOARD)}</div><div><h2>Gamepad</h2>${table(GAMEPAD)}</div></div>
         <div class="settings">
           <span>Speed<span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span></span>
@@ -76,6 +81,13 @@ export class PauseMenu {
         settings.invertPitch = v === 'inverted';
         this.saveAndSync();
       }
+    });
+    this.q('[data-acts]').addEventListener('click', (e) => {
+      const id = (e.target as HTMLElement).closest('button')?.dataset.id;
+      if (!id) return;
+      this.activities.select(id);
+      this.input.trigger('reset');
+      this.input.trigger('togglePause');
     });
     const volume = this.q<HTMLInputElement>('[data-volume]');
     volume.addEventListener('input', () => {
@@ -118,7 +130,26 @@ export class PauseMenu {
     const go = this.q<HTMLButtonElement>('[data-go]');
     go.textContent = start ? 'Start flying' : 'Resume';
     this.q('[data-reset]').style.display = start ? 'none' : '';
+    this.fillActivities();
     go.focus({ preventScroll: true });
+  }
+
+  /** One button per activity, the current one marked, with personal bests. */
+  private fillActivities(): void {
+    const box = this.q('[data-acts]');
+    box.textContent = '';
+    for (const c of this.activities.choices()) {
+      const b = document.createElement('button');
+      b.dataset.id = c.id;
+      b.setAttribute('aria-pressed', String(c.id === this.activities.id));
+      b.textContent = c.label;
+      if (c.best) {
+        const s = document.createElement('small');
+        s.textContent = c.best;
+        b.appendChild(s);
+      }
+      box.appendChild(b);
+    }
   }
 
   private saveAndSync(): void {

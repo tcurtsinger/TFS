@@ -45,6 +45,7 @@ export class Spray {
   private readonly material: ShaderMaterial;
   private live = 0;
   private carry = 0;
+  private readonly last = new Vector3();
   /** Deterministic pseudo-random sequence. */
   private seed = 12345;
 
@@ -93,6 +94,10 @@ export class Spray {
 
   /** Call once per rendered frame after physics. */
   update(dt: number, aircraft: Aircraft, world: World, paused: boolean): void {
+    // A jump of more than 100 m in a frame is a reset or a new activity: drop the old spray.
+    const p = aircraft.state.position;
+    if (this.last.distanceToSquared(p) > 100 * 100) this.live = 0;
+    this.last.copy(p);
     if (!paused && dt > 0) {
       this.emit(dt, aircraft, world);
       this.simulate(Math.min(dt, 0.05));

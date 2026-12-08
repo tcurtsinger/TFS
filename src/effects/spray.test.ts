@@ -68,4 +68,15 @@ describe('Spray', () => {
     run(a, spray, 3, c());
     expect(spray.count).toBe(0);
   });
+
+  it('drops the spray when the aircraft jumps (reset or a new activity)', () => {
+    const a = new FloatUltralight(lake);
+    a.placeAt(lake, 0, 0, 0);
+    const spray = new Spray();
+    run(a, spray, 4, c({ throttle: 1, pitch: 0.1 }));
+    expect(spray.count).toBeGreaterThan(0);
+    a.placeAt(lake, 5_000, 5_000, 0, 400);
+    spray.update(1 / 60, a, lake, false);
+    expect(spray.count).toBe(0);
+  });
 });

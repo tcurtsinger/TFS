@@ -3,6 +3,8 @@
  * fine `core` flying area and the coarse `ring` of hills around it, each with a water map.
  * No three.js in here, so Node checks can use it too.
  */
+import { geoToWorld } from '../core/geo';
+import { MANSFIELD_DAM, damHeightAt, damShape, type DamShape } from './damGeometry';
 
 export interface GridMeta {
   minX: number;
@@ -105,10 +107,12 @@ export class TerrainGrid {
 
 /**
  * Height and water queries over both grids: the core where it has data, the ring around it,
- * clamped to the ring's edge outside. (The World contract's heightAt / waterLevelAt.)
+ * clamped to the ring's edge outside, plus Mansfield Dam's body on top. (The World contract's
+ * heightAt / waterLevelAt.)
  */
 export class Terrain {
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  readonly dam: DamShape;
   private readonly levels: Map<number, number>;
 
   constructor(
@@ -118,17 +122,18 @@ export class Terrain {
   ) {
     this.levels = new Map(meta.lakes.map((l) => [l.id, l.level]));
     this.bounds = { minX: ring.minX, maxX: ring.maxX, minZ: ring.minZ, maxZ: ring.maxZ };
+    this.dam = damShape(MANSFIELD_DAM, geoToWorld);
   }
 
+  /** Ground, lake bottom or dam top, meters MSL. */
   heightAt(x: number, z: number): number {
-    return this.gridAt(x, z).heightAt(x, z);
+    return Math.max(this.gridAt(x, z).heightAt(x, z), damHeightAt(this.dam, x, z));
   }
 
   /** The lake's level where its water is drawn over ground lower than it, else null. */
   waterLevelAt(x: number, z: number): number | null {
-    const grid = this.gridAt(x, z);
-    const level = this.levels.get(grid.lakeOfCell(x, z));
-    return level !== undefined && grid.heightAt(x, z) < level ? level : null;
+    const level = this.levels.get(this.gridAt(x, z).lakeOfCell(x, z));
+    return level !== undefined && this.heightAt(x, z) < level ? level : null;
   }
 
   private gridAt(x: number, z: number): TerrainGrid {

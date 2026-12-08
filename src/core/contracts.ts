@@ -107,6 +107,17 @@ export type AircraftEvent =
   | { type: 'liftoff'; airspeed: number; x: number; z: number }
   | { type: 'crash'; reason: string; airspeed: number; verticalSpeed: number; x: number; z: number };
 
+/** Where to start a flight (tour start, landing-challenge approach). */
+export interface StartSpot {
+  x: number;
+  z: number;
+  altitudeMSL: number;
+  /** Compass heading, rad. */
+  heading: number;
+  /** Airspeed through the air, m/s. */
+  airspeed: number;
+}
+
 export interface Aircraft {
   readonly state: AircraftState;
   /** Smoothed render transform. Cameras follow this, never state.position. */
@@ -123,8 +134,11 @@ export interface Aircraft {
   step(dt: number, controls: Controls, world: World, weather: Weather): void;
   /** Blend render transform between previous and current physics state (alpha 0..1). */
   interpolate(alpha: number): void;
-  /** Put the aircraft back at the start (airborne over Lake Travis, north of Mansfield Dam). */
-  reset(world: World): void;
+  /**
+   * Put the aircraft in trimmed flight at `start`, or at the default start (airborne over Lake
+   * Travis, north of Mansfield Dam) when it is left out.
+   */
+  reset(world: World, start?: StartSpot): void;
 }
 
 /** Air movement. Built with the world (ridge lift and thermals read the terrain). */

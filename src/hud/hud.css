@@ -64,6 +64,8 @@
 .ghud text.g-warn { fill: #f43f5e; }
 .ghud .g-lbl { font-size: 15px; fill: rgba(255, 255, 255, 0.7); letter-spacing: 0.08em; }
 .ghud .g-low { fill: #67e8f9; }
+.ghud .g-fpm { left: 0; top: 0; }
+.ghud .g-fpm circle, .ghud .g-fpm path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
 .ghud .g-wind { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .ghud .g-cam {
   position: absolute; right: 36px; top: 30px; font: 600 14px/1 var(--ui-font); letter-spacing: 0.12em;
@@ -184,3 +186,8 @@
 .menu .wx-range b { font: 600 14px/1 var(--num-font); color: #e5edf5; min-width: 7ch; }
 .menu .wx-dial circle { fill: rgba(255, 255, 255, 0.06); stroke: rgba(255, 255, 255, 0.25); }
 .menu .wx-dial path { fill: none; stroke: #7dd3fc; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Map key for live thermals (shown with the variometer on). */
+.map-full .map-key { display: none; margin: 0 auto 0 12px; font: 600 12px/1 var(--ui-font); font-style: normal; color: #fdba74; }
+.map-full.thermals .map-key { display: inline-flex; align-items: center; gap: 6px; }
+.map-full .map-key::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: rgba(249, 115, 22, 0.45); border: 1px solid #fdba74; }

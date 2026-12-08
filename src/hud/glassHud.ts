@@ -21,8 +21,8 @@ const LOW_AGL_FT = 150;
 /** Slip ball full deflection at this sideslip, rad (~10°). */
 const SLIP_FULL = 0.17;
 
-const FRAME_W = 1600;
-const FRAME_H = 900;
+export const FRAME_W = 1600;
+export const FRAME_H = 900;
 
 // Tape geometry (frame pixels).
 const TAPE_H = 360;

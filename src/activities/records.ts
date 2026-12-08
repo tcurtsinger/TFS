@@ -1,7 +1,14 @@
-/** Personal bests, kept in localStorage: fastest tour, best landing score per marina. */
+/** Personal bests, kept in localStorage: fastest time per tour, best landing score per marina. */
 interface Records {
-  tourBest?: number;
+  tourBest: Record<string, number>;
   landingBest: Record<string, number>;
+}
+
+/** Keep only finite numbers from a stored map. */
+function numbers(o: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof o === 'object' && o) for (const [k, v] of Object.entries(o)) if (Number.isFinite(v)) out[k] = v as number;
+  return out;
 }
 
 const KEY = 'tfs.records.v1';
@@ -10,16 +17,15 @@ function load(): Records {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const r = JSON.parse(raw) as Partial<Records>;
-      return {
-        tourBest: Number.isFinite(r.tourBest) ? r.tourBest : undefined,
-        landingBest: typeof r.landingBest === 'object' && r.landingBest ? r.landingBest : {},
-      };
+      const r = JSON.parse(raw) as { tourBest?: unknown; landingBest?: unknown };
+      // Before the up-lake tour, tourBest was one number: the lower-lake tour's.
+      const tourBest = Number.isFinite(r.tourBest) ? { tour: r.tourBest as number } : numbers(r.tourBest);
+      return { tourBest, landingBest: numbers(r.landingBest) };
     }
   } catch {
     // storage blocked or corrupt
   }
-  return { landingBest: {} };
+  return { tourBest: {}, landingBest: {} };
 }
 
 const records = load();
@@ -32,18 +38,18 @@ function save(): void {
   }
 }
 
-/** Record a tour time; returns the previous best (undefined if none). */
-export function recordTour(seconds: number): number | undefined {
-  const prev = records.tourBest;
+/** Record a time on a tour; returns the previous best (undefined if none). */
+export function recordTour(tourId: string, seconds: number): number | undefined {
+  const prev = records.tourBest[tourId];
   if (prev === undefined || seconds < prev) {
-    records.tourBest = seconds;
+    records.tourBest[tourId] = seconds;
     save();
   }
   return prev;
 }
 
-export function tourBest(): number | undefined {
-  return records.tourBest;
+export function tourBest(tourId: string): number | undefined {
+  return records.tourBest[tourId];
 }
 
 /** Record a landing score at a marina; returns the previous best (undefined if none). */

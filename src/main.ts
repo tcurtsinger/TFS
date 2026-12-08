@@ -11,6 +11,7 @@ import { Spray } from './effects/spray';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
+import { savePicture } from './hud/savePicture';
 import { Activities } from './activities/activities';
 import './style.css';
 
@@ -42,6 +43,7 @@ world.setGroundLook(settings.ground);
 onSettingsChange((s) => world.setGroundLook(s.ground));
 
 const cameras = new FlightCameras(input.look, world);
+const hud = new GameHud(hudRoot, input, world, aircraft, activities, weather, cameras.camera);
 const ctx: GameContext = {
   scene,
   world,
@@ -49,7 +51,7 @@ const ctx: GameContext = {
   aircraft,
   input,
   cameraRig: cameras,
-  hud: new GameHud(hudRoot, input, world, aircraft, activities, weather, cameras.camera),
+  hud,
 };
 // Dev builds only: reach the game from the browser console (window.tfs) to inspect or debug.
 if (import.meta.env.DEV) Object.assign(window, { tfs: { ...ctx, renderer } });
@@ -72,10 +74,12 @@ if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
 let paused = true;
+// Photo mode: the flight is frozen, the HUD hidden and a free camera flies (H, L3 or the pause screen).
+let photo = false;
 // A hidden tab stops the frames, and the flight would carry straight on when the player comes back:
 // pause instead (the action is taken on the first frame back, before any physics runs).
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && !paused) input.trigger('togglePause');
+  if (document.hidden && !paused && !photo) input.trigger('togglePause');
 });
 let fps = 60;
 
@@ -84,26 +88,34 @@ startLoop({
     ctx.aircraft.clearEvents();
     ctx.input.update(dt);
     const a = ctx.input.actions;
-    if (a.togglePause) paused = !paused;
+    // In photo mode, Esc/P/Menu leave it rather than pause; going back returns to the flight or the
+    // pause screen, whichever it came from.
+    if (input.ui.togglePhoto || (photo && a.togglePause)) {
+      photo = !photo;
+      input.photo = photo;
+      cameras.setPhoto(photo);
+    } else if (a.togglePause) paused = !paused;
     // Reset restarts the current activity (or the default start in free flight).
     if (a.reset) activities.restart();
     if (a.cycleCamera) ctx.cameraRig.cycle();
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
   },
   step(dt) {
-    if (paused) return;
+    if (paused || photo) return;
     ctx.weather.step(dt);
     ctx.aircraft.step(dt, ctx.input.controls, ctx.world, ctx.weather);
   },
   render(alpha, dt) {
-    ctx.aircraft.interpolate(paused ? 1 : alpha);
-    activities.update(dt, paused);
-    ctx.cameraRig.update(dt, ctx.aircraft, paused);
+    const frozen = paused || photo;
+    ctx.aircraft.interpolate(frozen ? 1 : alpha);
+    activities.update(dt, frozen);
+    ctx.cameraRig.update(dt, ctx.aircraft, frozen);
     ctx.world.update(dt, ctx.cameraRig.camera);
-    audio.update(ctx.aircraft, paused, dt);
-    spray.update(dt, ctx.aircraft, ctx.world, paused);
+    audio.update(ctx.aircraft, frozen, dt);
+    spray.update(dt, ctx.aircraft, ctx.world, frozen);
     spray.setView(renderer.getDrawingBufferSize(bufferSize).y, ctx.cameraRig.camera.fov);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
     renderer.render(ctx.scene, ctx.cameraRig.camera);
+    if (input.ui.savePicture) hud.pictureSaved(savePicture(renderer.domElement));
   },
 });

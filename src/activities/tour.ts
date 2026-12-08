@@ -1,8 +1,9 @@
 /**
- * Scenic tour of the lower lake: from the start over the main basin, through gates at Hippie
- * Hollow, the Austin Yacht Club and Starnes Island, and back to Mansfield Dam. Gates sit over open
- * water near each landmark, 150 m above the lake. Fly through them in order; the clock runs until
- * the last one.
+ * Scenic tours: from the start over the main basin through a line of gates, against the clock.
+ * Gates sit over open water near each landmark, 150 m above the lake (the hills along each leg stay
+ * at least 50 m below that). Fly through them in order; the clock runs until the last one.
+ *  - Lower lake: Hippie Hollow, the Austin Yacht Club, Starnes Island and back to Mansfield Dam.
+ *  - Up the lake: Starnes Island, Arkansas Bend, Lago Vista and on to Pace Bend (about 18 km).
  */
 import type { Scene } from 'three';
 import type { Aircraft, StartSpot, World } from '../core/contracts';
@@ -16,9 +17,32 @@ import {
 import { disposeGroup, gate, GATE_RADIUS, type Gate } from './markers';
 import { recordTour, tourBest } from './records';
 
-const ROUTE = ['hippie-hollow', 'austin-yacht-club', 'starnes-island', 'mansfield-dam'];
+export interface TourDef {
+  /** Activity id; also the key for the best time. */
+  id: string;
+  title: string;
+  /** Landmark ids, in order. */
+  route: string[];
+  /** For the results card. */
+  detail: string;
+}
+
+export const TOURS: readonly TourDef[] = [
+  {
+    id: 'tour',
+    title: 'Lower lake tour',
+    route: ['hippie-hollow', 'austin-yacht-club', 'starnes-island', 'mansfield-dam'],
+    detail: '4 gates from the main basin to Mansfield Dam.',
+  },
+  {
+    id: 'tour-uplake',
+    title: 'Up-lake tour',
+    route: ['starnes-island', 'arkansas-bend', 'lago-vista', 'pace-bend'],
+    detail: '4 gates and about 18 km up the lake to Pace Bend.',
+  },
+];
 /** Gate height above the lake, m (~490 ft). */
-const GATE_HEIGHT = 150;
+export const GATE_HEIGHT = 150;
 /** Passing within this distance of a gate's centre counts. */
 const PASS_DISTANCE = GATE_RADIUS + 10;
 
@@ -30,9 +54,27 @@ interface TourGate {
   marker: Gate;
 }
 
+/** Where a tour's gates go: over open water near each landmark, facing the way you arrive. */
+export function tourGates(
+  world: Pick<World, 'waterLevelAt'>,
+  def: TourDef,
+  level: number,
+): { name: string; x: number; y: number; z: number; heading: number }[] {
+  const out = [];
+  let px = START.x, pz = START.z;
+  for (const id of def.route) {
+    const l = landmark(id);
+    const p = nearestWater(world, l.x, l.z, level);
+    out.push({ name: l.name, x: p.x, y: level + GATE_HEIGHT, z: p.z, heading: bearing(px, pz, p.x, p.z) });
+    px = p.x;
+    pz = p.z;
+  }
+  return out;
+}
+
 export class ScenicTour implements Activity {
-  readonly id = 'tour';
-  readonly title = 'Scenic tour';
+  readonly id: string;
+  readonly title: string;
   readonly start: StartSpot;
   readonly overlay: MapOverlay;
   private readonly gates: TourGate[] = [];
@@ -41,17 +83,18 @@ export class ScenicTour implements Activity {
   private result: ActivityResult | undefined;
   private readonly at = { x: START.x, z: START.z };
 
-  constructor(scene: Scene, world: World) {
+  constructor(
+    scene: Scene,
+    world: World,
+    private readonly def: TourDef,
+  ) {
+    this.id = def.id;
+    this.title = def.title;
     const level = lakeLevel(world);
-    let px = START.x, pz = START.z;
-    for (const id of ROUTE) {
-      const l = landmark(id);
-      const p = nearestWater(world, l.x, l.z, level);
-      const marker = gate(p.x, level + GATE_HEIGHT, p.z, bearing(px, pz, p.x, p.z), level);
-      this.gates.push({ name: l.name, x: p.x, y: level + GATE_HEIGHT, z: p.z, marker });
+    for (const g of tourGates(world, def, level)) {
+      const marker = gate(g.x, g.y, g.z, g.heading, level);
+      this.gates.push({ name: g.name, x: g.x, y: g.y, z: g.z, marker });
       scene.add(marker.group);
-      px = p.x;
-      pz = p.z;
     }
     const first = this.gates[0];
     this.start = { ...START, heading: bearing(START.x, START.z, first.x, first.z) };
@@ -81,13 +124,13 @@ export class ScenicTour implements Activity {
     this.next++;
     this.showGates();
     if (this.next < this.gates.length) return;
-    const prev = recordTour(this.time);
+    const prev = recordTour(this.def.id, this.time);
     const best = prev === undefined ? this.time : Math.min(prev, this.time);
     this.result = {
       headline: prev !== undefined && this.time < prev ? 'Tour complete: new best!' : 'Tour complete',
       score: formatTime(this.time),
       best: `Best ${formatTime(best)}`,
-      detail: [`${this.gates.length} gates from the main basin to Mansfield Dam.`],
+      detail: [this.def.detail],
       good: true,
     };
   }
@@ -117,8 +160,8 @@ export class ScenicTour implements Activity {
   }
 }
 
-/** Best tour time so far, for the menu ("best 7:58"), or undefined. */
-export function bestTourText(): string | undefined {
-  const b = tourBest();
+/** Best time on a tour so far, for the menu ("best 7:58"), or undefined. */
+export function bestTourText(id: string): string | undefined {
+  const b = tourBest(id);
   return b === undefined ? undefined : `best ${formatTime(b)}`;
 }

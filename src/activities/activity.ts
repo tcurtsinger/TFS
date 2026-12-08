@@ -49,7 +49,7 @@ export function lakeLevel(world: World): number {
  * The nearest point to (x, z), within `reach` meters, over open water of the lake at `level`
  * (searched on a 50 m grid, at least `margin` m from shore). Falls back to (x, z).
  */
-export function nearestWater(world: World, x: number, z: number, level: number, reach = 1_500, margin = 60): { x: number; z: number } {
+export function nearestWater(world: Pick<World, 'waterLevelAt'>, x: number, z: number, level: number, reach = 1_500, margin = 60): { x: number; z: number } {
   const open = (px: number, pz: number) => {
     const w = world.waterLevelAt(px, pz);
     if (w === null || Math.abs(w - level) > 0.5) return false;

@@ -4,6 +4,7 @@
  */
 import { KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { saveSettings, settings } from '../core/settings';
+import { applyPreset, matchingPreset, WEATHER_PRESETS } from '../core/weatherPresets';
 import type { Activities } from '../activities/activities';
 import type { GameInput } from '../input/gameInput';
 import './hud.css';
@@ -15,7 +16,7 @@ const KEYBOARD: [string, string][] = [
   ['Throttle', '<kbd>R</kbd> more <kbd>F</kbd> less'],
   ['Pitch trim', '<kbd>T</kbd> nose down <kbd>G</kbd> nose up'],
   ['Camera', '<kbd>C</kbd> change · drag to look · scroll to zoom'],
-  ['Map', '<kbd>M</kbd> full map'],
+  ['Map · Photo', '<kbd>M</kbd> full map · <kbd>H</kbd> photo mode'],
   ['Pause · Reset', '<kbd>Esc</kbd> or <kbd>P</kbd> · <kbd>⌫</kbd>'],
 ];
 const GAMEPAD: [string, string][] = [
@@ -24,7 +25,7 @@ const GAMEPAD: [string, string][] = [
   ['Throttle', '<kbd>RB</kbd> more <kbd>LB</kbd> less'],
   ['Pitch trim', 'D-pad <kbd>↑</kbd> nose down <kbd>↓</kbd> nose up'],
   ['Look', 'Right stick · click to recentre'],
-  ['Camera · Map', '<kbd>Y</kbd> · <kbd>X</kbd>'],
+  ['Camera · Map · Photo', '<kbd>Y</kbd> · <kbd>X</kbd> · <kbd>L3</kbd>'],
   ['Pause · Reset', '<kbd>Menu</kbd> · <kbd>View</kbd>'],
 ];
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -56,10 +57,11 @@ export class PauseMenu {
         <div class="actions">
           <button class="btn primary" data-go></button>
           <button class="btn" data-reset>Reset flight</button>
+          <button class="btn" data-photo title="Freeze the flight, hide the display and fly a camera round to take pictures">Photo mode</button>
         </div>
         <h2>Fly</h2>
         <div class="acts" data-acts></div>
-        <h2 class="wx-head">Weather</h2>
+        <div class="wx-head"><h2>Weather</h2><span class="seg" data-wx-preset>${WEATHER_PRESETS.map((p) => `<button data-v="${p.id}">${p.label}</button>`).join('')}</span></div>
         <div class="settings wx">
           <span class="wx-range">Wind from
             <svg class="wx-dial" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12"/><path data-wx-dial d="M0 -7 V7 M-4 2.5 L0 7.5 L4 2.5"/></svg>
@@ -86,6 +88,7 @@ export class PauseMenu {
       this.input.trigger('reset');
       this.input.trigger('togglePause');
     });
+    this.q('[data-photo]').addEventListener('click', () => this.input.togglePhoto());
     this.q('[data-units]').addEventListener('click', (e) => {
       const v = (e.target as HTMLElement).dataset.v;
       if (v === 'kn' || v === 'mph') {
@@ -141,6 +144,12 @@ export class PauseMenu {
         settings.turbulence = v;
         this.saveAndSync();
       }
+    });
+    this.q('[data-wx-preset]').addEventListener('click', (e) => {
+      const p = WEATHER_PRESETS.find((x) => x.id === (e.target as HTMLElement).dataset.v);
+      if (!p) return;
+      applyPreset(settings, p);
+      this.saveAndSync();
     });
     this.onOff('[data-wx-thermals]', (on) => (settings.thermals = on));
     this.onOff('[data-wx-vario]', (on) => (settings.vario = on));
@@ -223,6 +232,7 @@ export class PauseMenu {
     const mph = settings.speedUnits === 'mph';
     this.q('[data-wx-speed-out]').textContent =
       settings.windSpeedKt === 0 ? 'calm' : `${Math.round(settings.windSpeedKt * (mph ? KN_TO_MPH : 1))} ${mph ? 'mph' : 'kt'}`;
+    this.pressed('[data-wx-preset]', matchingPreset(settings)?.id ?? '');
     this.pressed('[data-wx-turb]', settings.turbulence);
     this.pressed('[data-wx-thermals]', settings.thermals ? 'on' : 'off');
     this.pressed('[data-wx-vario]', settings.vario ? 'on' : 'off');

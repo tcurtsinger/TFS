@@ -21,15 +21,19 @@ Every push to `main` is published to GitHub Pages at https://tcurtsinger.github.
 | Pitch trim | T nose down, G nose up | D-pad ↑ nose down, ↓ nose up |
 | Camera | C: chase → cockpit → orbit; drag to look, wheel to zoom | Y; right stick to look, click to recentre |
 | Map | M: full map (a small one is always in the corner) | X |
+| Photo mode | H (or the pause screen): flight frozen, display hidden; WASD/Q/E fly the camera, Shift faster, drag to look, wheel zooms, Enter saves a PNG, H or Esc goes back | L3; left stick, LT/RT, right stick, A saves |
 | Pause · Reset | Esc or P · Backspace | Menu · View |
 
 ## Things to fly
 Pick one on the start or pause screen; Reset (Backspace) starts it again.
 - **Free flight** from the main basin above Mansfield Dam.
-- **Scenic tour:** four gates from Hippie Hollow to Mansfield Dam, against the clock.
+- **Lower lake tour:** four gates from Hippie Hollow to Mansfield Dam, against the clock.
+- **Up-lake tour:** four gates and about 18 km from the main basin past Starnes Island and Lago Vista to Pace Bend.
 - **Marina landings:** a long final at each of five marinas, scored out of 100 on sink rate, distance from the mark and attitude.
 
 Best times and scores stay in the browser.
+
+The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one.
 
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.

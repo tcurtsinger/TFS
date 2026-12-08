@@ -1,5 +1,5 @@
 /**
- * The activity being flown: free flight (none), the scenic tour, or a landing challenge.
+ * The activity being flown: free flight (none), a scenic tour, or a landing challenge.
  * Picking one goes through the reset action, so the throttle and trim reset with the aircraft.
  */
 import type { Scene } from 'three';
@@ -7,10 +7,10 @@ import type { Aircraft, Weather, World } from '../core/contracts';
 import { LANDMARKS } from '../core/landmarks';
 import type { Activity, ActivityStatus } from './activity';
 import { bestLandingText, LandingChallenge } from './landingChallenge';
-import { bestTourText, ScenicTour } from './tour';
+import { bestTourText, ScenicTour, TOURS } from './tour';
 
 export interface ActivityChoice {
-  /** 'free', 'tour' or 'landing:<marina id>'. */
+  /** 'free', a tour id ('tour', 'tour-uplake') or 'landing:<marina id>'. */
   id: string;
   label: string;
   /** Personal best, for the menu. */
@@ -39,7 +39,7 @@ export class Activities {
   choices(): ActivityChoice[] {
     const list: ActivityChoice[] = [
       { id: 'free', label: 'Free flight' },
-      { id: 'tour', label: 'Scenic tour', best: bestTourText() },
+      ...TOURS.map((t) => ({ id: t.id, label: t.title, best: bestTourText(t.id) })),
     ];
     for (const l of LANDMARKS) {
       if (l.landingAt) list.push({ id: `landing:${l.id}`, label: `Land at ${l.name}`, best: bestLandingText(l.id) });
@@ -52,7 +52,8 @@ export class Activities {
     if (id === this.id) return;
     this.current?.dispose();
     this.current = null;
-    if (id === 'tour') this.current = new ScenicTour(this.scene, this.world);
+    const tour = TOURS.find((t) => t.id === id);
+    if (tour) this.current = new ScenicTour(this.scene, this.world, tour);
     else if (id.startsWith('landing:')) this.current = new LandingChallenge(this.scene, this.world, this.weather, id.slice('landing:'.length));
   }
 

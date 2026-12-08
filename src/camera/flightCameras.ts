@@ -5,6 +5,8 @@
  *  - orbit:   a free camera circling the aircraft; it stays where you leave it. Works while paused.
  * Drag the mouse or use the right stick to look around; the wheel zooms the chase and orbit cameras.
  * Every camera follows aircraft.object3d (the smoothed render transform), never the physics state.
+ * Photo mode swaps in a free camera (setPhoto): it starts where the view was and flies on the
+ * keys or sticks (LookInput.move*), looks with drag or the right stick, and zooms with the wheel.
  * The chase and cockpit cameras shake with state.buffet (stall buffet, water chop) and bob with
  * state.gLoad, unless the Camera shake setting is off.
  */
@@ -29,6 +31,10 @@ const CHASE_YAW_LAG = 0.45;
 const LOOK_RETURN = 0.35;
 /** Keep cameras this far above the ground or water, meters. */
 const CLEARANCE = 1.5;
+/** Photo camera: speed, m/s (×4 with Shift/RB), and how far the wheel zooms (field of view, degrees). */
+const FREE_SPEED = 15;
+const FREE_FOV_MIN = 15;
+const FREE_FOV_MAX = 90;
 /** Shake at full buffet, rad: the cockpit is bolted to the airframe; the chase camera only feels it. */
 const SHAKE_COCKPIT = MathUtils.degToRad(0.9);
 const SHAKE_CHASE = MathUtils.degToRad(0.4);
@@ -54,8 +60,9 @@ const angleTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b
 export class FlightCameras implements CameraRig {
   readonly camera = new PerspectiveCamera(FOV.chase, 1, NEAR.chase, 40_000);
 
-  get mode(): CameraMode {
-    return MODES[this.modeIndex];
+  /** The camera mode, or 'photo' while the photo camera is on. */
+  get mode(): CameraMode | 'photo' {
+    return this.free ? 'photo' : MODES[this.modeIndex];
   }
 
   private modeIndex = 0;
@@ -72,6 +79,10 @@ export class FlightCameras implements CameraRig {
   // look offsets (chase and cockpit), eased back to zero when released
   private lookYaw = 0;
   private lookPitch = 0;
+  // photo camera
+  private free = false;
+  private freeYaw = 0;
+  private freePitch = 0;
   // shake and bob
   private shakeTime = 0;
   private shake = 0;
@@ -88,7 +99,22 @@ export class FlightCameras implements CameraRig {
     private readonly world: World,
   ) {}
 
+  /** Photo mode on or off: the free camera starts where the view is, and hands back to the old mode. */
+  setPhoto(on: boolean): void {
+    if (on === this.free) return;
+    this.free = on;
+    if (on) {
+      this.forward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      this.freeYaw = Math.atan2(-this.forward.x, -this.forward.z);
+      this.freePitch = Math.asin(MathUtils.clamp(this.forward.y, -1, 1));
+    } else {
+      this.camera.fov = FOV[MODES[this.modeIndex]];
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   cycle(): void {
+    if (this.free) return;
     this.modeIndex = (this.modeIndex + 1) % MODES.length;
     if (this.mode === 'orbit') {
       // start the orbit where the chase camera would be, so the switch doesn't jump
@@ -97,14 +123,18 @@ export class FlightCameras implements CameraRig {
     }
     this.lookYaw = 0;
     this.lookPitch = 0;
-    this.camera.fov = FOV[this.mode];
-    this.camera.near = NEAR[this.mode];
+    this.camera.fov = FOV[MODES[this.modeIndex]];
+    this.camera.near = NEAR[MODES[this.modeIndex]];
     this.camera.updateProjectionMatrix();
   }
 
   update(dt: number, aircraft: Aircraft, paused = false): void {
     const o = aircraft.object3d;
     this.updateFeel(dt, aircraft, paused);
+    if (this.free) {
+      this.updateFree(dt);
+      return;
+    }
     // Aircraft heading/pitch as camera angles: yaw θ puts "behind" at (sin θ, 0, cos θ).
     this.forward.set(0, 0, -1).applyQuaternion(o.quaternion);
     const yaw = Math.atan2(-this.forward.x, -this.forward.z);
@@ -194,6 +224,27 @@ export class FlightCameras implements CameraRig {
       this.lookYaw -= this.lookYaw * k;
       this.lookPitch -= this.lookPitch * k;
     }
+  }
+
+  /** The photo camera: look, zoom, and fly along the view (up/down along the world's up). */
+  private updateFree(dt: number): void {
+    const l = this.look;
+    this.freeYaw -= l.dragX * DRAG_RATE + l.stickX * STICK_RATE * dt;
+    this.freePitch = MathUtils.clamp(this.freePitch - l.dragY * DRAG_RATE - l.stickY * STICK_RATE * dt, -1.5, 1.5);
+    if (l.zoom !== 0) {
+      this.camera.fov = MathUtils.clamp(this.camera.fov * Math.exp(l.zoom * 0.1), FREE_FOV_MIN, FREE_FOV_MAX);
+      this.camera.updateProjectionMatrix();
+    }
+    this.lookEuler.set(this.freePitch, this.freeYaw, 0);
+    this.camera.quaternion.setFromEuler(this.lookEuler);
+    const step = FREE_SPEED * (l.fast ? 4 : 1) * dt;
+    const p = this.camera.position;
+    this.forward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.offset.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    p.addScaledVector(this.forward, l.moveForward * step).addScaledVector(this.offset, l.moveRight * step);
+    p.y += l.moveUp * step;
+    const floor = Math.max(this.world.heightAt(p.x, p.z), this.world.waterLevelAt(p.x, p.z) ?? -Infinity) + CLEARANCE;
+    if (p.y < floor) p.y = floor;
   }
 
   /** Ease shake toward the buffet and bob toward the g-load; both die away while paused or turned off. */

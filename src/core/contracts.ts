@@ -157,6 +157,19 @@ export interface Weather {
   readonly surfaceWind: { from: number; speed: number };
   /** Advance gusts and thermals by one physics step. Called before the aircraft's step. */
   step(dt: number): void;
+  /**
+   * Thermals alive now within `range` m of x/z: core position, radius (m) and strength (m/s), for
+   * the map. Optional.
+   */
+  thermalsNear?(x: number, z: number, range: number): ThermalMark[];
+}
+
+/** A thermal as the map shows it. */
+export interface ThermalMark {
+  x: number;
+  z: number;
+  radius: number;
+  strength: number;
 }
 
 export interface CameraRig {

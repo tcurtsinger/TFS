@@ -7,7 +7,7 @@
  * it and draws the overlays: landmarks, the route of a tour or challenge, the track flown, and the
  * aircraft.
  */
-import type { AircraftState, World } from '../core/contracts';
+import type { AircraftState, ThermalMark, World } from '../core/contracts';
 import { LANDMARKS, type LandmarkKind, type PlacedLandmark } from '../core/landmarks';
 import { placeLabel, type Box } from './mapLabels';
 
@@ -58,10 +58,15 @@ export interface MapOverlay {
   landing?: { x: number; z: number; heading: number; length: number };
 }
 
+/** Seconds between fresh thermal lists (they live for minutes). */
+const THERMALS_EVERY = 1;
+
 export class MovingMap {
   /** The full map is open. */
   open = false;
   overlay: MapOverlay = {};
+  /** Show live thermals (the variometer is on and the weather can list them). */
+  showThermals = false;
 
   private readonly area: Rect;
   private readonly base: HTMLCanvasElement;
@@ -74,11 +79,16 @@ export class MovingMap {
   private readonly track: { x: number; z: number }[] = [];
   private trackClock = 0;
   private wasCrashed = false;
+  private readonly thermalLists = new Map<HTMLCanvasElement, { age: number; list: ThermalMark[] }>();
 
-  /** @param frame the HUD's 1600×900 frame element the map is placed in. */
+  /**
+   * @param frame the HUD's 1600×900 frame element the map is placed in.
+   * @param thermalsNear where to find the live thermals (Weather.thermalsNear), if anywhere.
+   */
   constructor(
     frame: HTMLElement,
     private readonly world: World,
+    private readonly thermalsNear?: (x: number, z: number, range: number) => ThermalMark[],
   ) {
     // The fine-detail area when the world has one (LakeTravisWorld.detailBounds), else all of it.
     const detail = (world as { detailBounds?: Rect }).detailBounds;
@@ -97,7 +107,7 @@ export class MovingMap {
     this.fullWrap.className = 'map-full';
     const aspect = (this.area.maxZ - this.area.minZ) / (this.area.maxX - this.area.minX);
     this.full = canvas(FULL_PX, Math.round(FULL_PX * aspect));
-    this.fullWrap.innerHTML = '<div class="map-title">Lake Travis <span>M to close</span></div>';
+    this.fullWrap.innerHTML = '<div class="map-title">Lake Travis <i class="map-key">thermals</i><span>M to close</span></div>';
     this.fullWrap.appendChild(this.full);
     frame.append(this.inset, this.fullWrap);
   }
@@ -109,6 +119,7 @@ export class MovingMap {
     const dt = Math.min(0.25, (now - this.lastTime) / 1000);
     this.lastTime = now;
     if (this.baseRow < this.base.height) this.buildRows(ROWS_PER_FRAME);
+    for (const t of this.thermalLists.values()) t.age += dt;
 
     // Track flown: a point a second while flying; cleared on reset (a crash ends it).
     if (this.wasCrashed && !s.crashed) this.track.length = 0;
@@ -126,6 +137,7 @@ export class MovingMap {
     }
 
     this.fullWrap.classList.toggle('on', this.open && !paused);
+    this.fullWrap.classList.toggle('thermals', this.showThermals && !!this.thermalsNear);
     if (this.open && !paused) {
       const cx = (this.area.minX + this.area.maxX) / 2;
       const cz = (this.area.minZ + this.area.maxZ) / 2;
@@ -157,6 +169,18 @@ export class MovingMap {
       toX(a.minX), toY(a.minZ), (a.maxX - a.minX) * px, (a.maxZ - a.minZ) * px,
     );
 
+    // Live thermals: soft orange discs, an up-chevron on each.
+    if (this.showThermals && this.thermalsNear) {
+      let t = this.thermalLists.get(c);
+      if (!t || t.age >= THERMALS_EVERY) {
+        // Far enough to cover the corners, plus a margin for the inset moving until the next list.
+        const reach = Math.hypot(span, c.height / px) / 2 + 1_500;
+        t = { age: 0, list: this.thermalsNear(cx, cz, reach) };
+        this.thermalLists.set(c, t);
+      }
+      for (const th of t.list) drawThermal(g, toX(th.x), toY(th.z), th.radius * px, th.strength);
+    }
+
     // Track flown.
     if (this.track.length > 1) {
       g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
@@ -181,8 +205,14 @@ export class MovingMap {
       if (x < -50 || y < -50 || x > c.width + 50 || y > c.height + 50) continue;
       marker(g, l, x, y);
       taken.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
-      if (full || l.kind !== 'town') named.push({ l, x, y });
+      // Name only the markers on the map: a name without its marker means nothing.
+      const onMap = x >= 0 && y >= 0 && x <= c.width && y <= c.height;
+      if (onMap && (full || l.kind !== 'town')) named.push({ l, x, y });
     }
+    // Keep names off the aircraft and the activity's target, which are drawn over them.
+    const ax = toX(s.position.x), ay = toY(s.position.z), ar = 12 * (full ? 1.2 : 1) * BACKING;
+    taken.push({ x0: ax - ar, y0: ay - ar, x1: ax + ar, y1: ay + ar });
+    for (const p of this.overlayPoints(toX, toY, px)) taken.push({ x0: p.x - r * 1.6, y0: p.y - r * 1.6, x1: p.x + r * 1.6, y1: p.y + r * 1.6 });
     named.sort((a, b) => LABEL_ORDER[a.l.kind] - LABEL_ORDER[b.l.kind]);
     g.lineWidth = 3 * BACKING;
     g.strokeStyle = 'rgba(8, 16, 26, 0.85)';
@@ -261,6 +291,21 @@ export class MovingMap {
     g.fillText(`${km} km`, bx + barPx + 6 * BACKING, by);
   }
 
+  /** Canvas points covered by the activity's ring and landing strip (to keep names off them). */
+  private overlayPoints(toX: (x: number) => number, toY: (z: number) => number, px: number): { x: number; y: number }[] {
+    const o = this.overlay;
+    const pts: { x: number; y: number }[] = [];
+    if (o.next) pts.push({ x: toX(o.next.x), y: toY(o.next.z) });
+    if (o.landing) {
+      const { x, z, heading, length } = o.landing;
+      // The strip as drawn: from L ahead of the mark to 0.3 L behind it.
+      const L = Math.max(length * px, 18 * BACKING);
+      const fx = Math.sin(heading), fy = -Math.cos(heading);
+      for (let d = -0.3 * L; d <= L; d += 8 * BACKING) pts.push({ x: toX(x) + fx * d, y: toY(z) + fy * d });
+    }
+    return pts;
+  }
+
   /** Draw the next `n` rows of the base picture: lake shaded by depth, land by height and slope. */
   private buildRows(n: number): void {
     const { world, area, image } = this;
@@ -311,6 +356,27 @@ function canvas(widthPx: number, heightPx = widthPx): HTMLCanvasElement {
 
 function mix(a: number[], b: number[], t: number): number[] {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+/** A thermal on the map: a disc as wide as its core (at least a few px), stronger = bolder. */
+function drawThermal(g: CanvasRenderingContext2D, x: number, y: number, radius: number, strength: number): void {
+  const r = Math.max(radius, 4 * BACKING);
+  const k = Math.min(1, Math.max(0, (strength - 0.5) / 2.7));
+  g.fillStyle = `rgba(249, 115, 22, ${(0.22 + 0.3 * k).toFixed(2)})`;
+  g.strokeStyle = 'rgba(253, 186, 116, 0.9)';
+  g.lineWidth = 1.2 * BACKING;
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  const a = Math.min(r * 0.55, 5 * BACKING);
+  g.strokeStyle = '#fff';
+  g.lineWidth = 1.5 * BACKING;
+  g.beginPath();
+  g.moveTo(x - a, y + a * 0.45);
+  g.lineTo(x, y - a * 0.55);
+  g.lineTo(x + a, y + a * 0.45);
+  g.stroke();
 }
 
 function marker(g: CanvasRenderingContext2D, l: PlacedLandmark, x: number, y: number): void {

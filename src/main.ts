@@ -41,14 +41,15 @@ const activities = new Activities(scene, world, aircraft, weather);
 world.setGroundLook(settings.ground);
 onSettingsChange((s) => world.setGroundLook(s.ground));
 
+const cameras = new FlightCameras(input.look, world);
 const ctx: GameContext = {
   scene,
   world,
   weather,
   aircraft,
   input,
-  cameraRig: new FlightCameras(input.look, world),
-  hud: new GameHud(hudRoot, input, world, aircraft, activities, weather),
+  cameraRig: cameras,
+  hud: new GameHud(hudRoot, input, world, aircraft, activities, weather, cameras.camera),
 };
 // Dev builds only: reach the game from the browser console (window.tfs) to inspect or debug.
 if (import.meta.env.DEV) Object.assign(window, { tfs: { ...ctx, renderer } });
@@ -71,6 +72,11 @@ if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
 let paused = true;
+// A hidden tab stops the frames, and the flight would carry straight on when the player comes back:
+// pause instead (the action is taken on the first frame back, before any physics runs).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !paused) input.trigger('togglePause');
+});
 let fps = 60;
 
 startLoop({

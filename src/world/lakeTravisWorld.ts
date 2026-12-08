@@ -14,6 +14,7 @@ import { Water } from './water';
 import { Sky } from './sky';
 import { terrainMaterial, type TerrainMaterial } from './terrainMaterial';
 import { GroundPhotos } from './photos';
+import { Trees } from './trees';
 import { buildDam } from './dam';
 import { MANSFIELD_DAM } from './damGeometry';
 
@@ -40,6 +41,8 @@ export class LakeTravisWorld implements World {
   private readonly coreChunks: TerrainChunks;
   private readonly ringChunks: TerrainChunks;
   private readonly ground: TerrainMaterial;
+  /** Trees stand where the photos show woods (none without photos). */
+  readonly trees: Trees | null;
 
   /**
    * Load the baked terrain and the aerial photos, and add the world to the scene. Without photos
@@ -96,6 +99,8 @@ export class LakeTravisWorld implements World {
 
     this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap);
     this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
+    this.trees = photos ? new Trees(photos, this) : null;
+    if (this.trees) this.root.add(this.trees.group);
     scene.add(this.root);
   }
 
@@ -120,6 +125,11 @@ export class LakeTravisWorld implements World {
     this.ground.setPhotos(look === 'photos');
   }
 
+  /** Show or hide the trees (they stop updating while hidden). */
+  setTrees(on: boolean): void {
+    if (this.trees) this.trees.group.visible = on;
+  }
+
   /** Whether the aerial photos loaded, and the credit line to show for them. */
   get photoCredit(): string | null {
     return this.photos?.meta.credit ?? null;
@@ -127,6 +137,7 @@ export class LakeTravisWorld implements World {
 
   update(dt: number, camera: PerspectiveCamera): void {
     this.photos?.update(camera.position);
+    if (this.trees?.group.visible) this.trees.update(camera.position);
     this.sky.update(camera.position);
     this.water.update(dt);
     this.coreChunks.update(camera);

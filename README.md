@@ -73,6 +73,13 @@ npm run bake:imagery   # photo tiles are cached in tools/.cache/usgs
 - The pause screen's **Ground** switch shows the painted colors instead. If the photos can't load,
   the ground is painted.
 
+## Trees
+Cedar and live oak crowns stand where the photos show woods (`src/world/trees.ts`): every ~9 m
+spot whose patch of 4 m photo is dark green canopy gets a crown tinted the photo's color, placed
+from the photo tiles already loaded around the camera (no extra download), within ~2.2 km. Near
+tiles draw rounder crowns and all their trees; farther ones a share, shrinking away at the edge.
+The pause screen's **Trees** switch turns them off on slow graphics cards.
+
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
 Aerial photos and Mansfield Dam's line: USDA, USGS The National Map: Orthoimagery (public domain).

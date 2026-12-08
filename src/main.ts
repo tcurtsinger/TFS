@@ -39,7 +39,11 @@ onSettingsChange((s) => weather.configure(s));
 const activities = new Activities(scene, world, aircraft, weather);
 // Aerial photos or painted ground, from the pause screen.
 world.setGroundLook(settings.ground);
-onSettingsChange((s) => world.setGroundLook(s.ground));
+world.setTrees(settings.trees);
+onSettingsChange((s) => {
+  world.setGroundLook(s.ground);
+  world.setTrees(s.trees);
+});
 
 const cameras = new FlightCameras(input.look, world);
 const ctx: GameContext = {

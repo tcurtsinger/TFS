@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, Mesh, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Line3, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { buildUltralightModel } from './ultralightModel';
 import { ULTRALIGHT as U } from './ultralightConfig';
 import { AILERON_MAX, ELEVATOR_MAX, RUDDER_MAX, surfaceAngles } from './controlSurfaces';
 import { altimeterAngles, asiAngle, inclinometerBall, tachAngle } from './cockpitGauges';
 import { SLIP_FULL, slipBall } from '../core/slip';
+import {
+  FOREARM, LEVER_FULL, LEVER_IDLE, PEDAL_TRAVEL, SHIN, THIGH, UPPER_ARM, knobAt, leverTilt, pilotJoints,
+} from './pilotRig';
 
 /** World position of the part's vertex farthest along `dir` (e.g. a trailing edge). */
 function extreme(o: Object3D, dir: Vector3): Vector3 {
@@ -67,7 +70,7 @@ describe('aircraft model', () => {
     expect(te.x).toBeGreaterThan(0.4 * Math.sin(RUDDER_MAX) - 0.05);
     for (const w of waterRudders) {
       const tip = extreme(w, new Vector3(0, 0, 1));
-      expect(tip.x).toBeGreaterThan(w.position.x + 0.05);
+      expect(tip.x).toBeGreaterThan(w.getWorldPosition(new Vector3()).x + 0.05);
     }
   });
 
@@ -123,6 +126,58 @@ describe('aircraft model', () => {
       }
     });
     expect([...new Set(inArc)]).toEqual([]);
+  });
+
+  it("puts the pilot's hands on the stick and throttle, and the feet on the pedals", () => {
+    const m = buildUltralightModel();
+    const grip = () => m.parts.stick.localToWorld(new Vector3(0.02, 0.36, -0.02));
+    for (const [pitch, roll, yaw, throttle] of [[0, 0, 0, 0.7], [1, 1, 1, 1], [-1, -1, -1, 0], [1, -1, 0.5, 0.3]]) {
+      m.setControls(pitch, roll, yaw, throttle);
+      m.root.updateMatrixWorld(true);
+      const j = m.parts.pilot.joints;
+      // The arms keep their length, and each wrist sits by its hand-hold.
+      for (const [s, e, w] of j.arms) {
+        expect(s.distanceTo(e)).toBeCloseTo(UPPER_ARM, 3);
+        expect(e.distanceTo(w)).toBeCloseTo(FOREARM, 3);
+      }
+      expect(j.arms[1][2].distanceTo(grip())).toBeLessThan(0.08);
+      expect(j.arms[0][2].distanceTo(j.knob)).toBeLessThan(0.06);
+      // Elbows bend outward (not into the body) and down.
+      j.arms.forEach(([s, e, w], k) => {
+        const line = new Line3(s, w).closestPointToPoint(e, true, new Vector3());
+        expect((e.x - line.x) * (k === 0 ? -1 : 1)).toBeGreaterThan(0.01);
+        expect(e.y).toBeLessThan(line.y);
+      });
+    }
+  });
+
+  it('pushes the right pedal forward for right rudder, and the throttle lever forward for power', () => {
+    const still = pilotJoints(new Vector3(0.02, -0.07, -1.12), 0.5, 0);
+    const right = pilotJoints(new Vector3(0.02, -0.07, -1.12), 0.5, 1);
+    expect(right.legs[1][2].z).toBeCloseTo(still.legs[1][2].z - PEDAL_TRAVEL);
+    expect(right.legs[0][2].z).toBeCloseTo(still.legs[0][2].z + PEDAL_TRAVEL);
+    // Hips stay put; thighs and shins keep their length, and knees stay up.
+    for (const [hip, knee, ankle] of [...right.legs, ...still.legs]) {
+      expect(hip.distanceTo(knee)).toBeCloseTo(THIGH, 3);
+      expect(knee.distanceTo(ankle)).toBeCloseTo(SHIN, 3);
+      expect(knee.y).toBeGreaterThan(hip.y + 0.05);
+    }
+    expect(leverTilt(0)).toBeCloseTo(LEVER_IDLE);
+    expect(leverTilt(1)).toBeCloseTo(LEVER_FULL);
+    expect(knobAt(leverTilt(1)).z).toBeLessThan(knobAt(leverTilt(0)).z - 0.08);
+  });
+
+  it('flips the water rudders up out of the water and back down', () => {
+    const m = buildUltralightModel();
+    const low = () => Math.min(...m.parts.waterRudders.map((w) => extreme(w, new Vector3(0, -1, 0)).y));
+    m.setWaterRudders(0);
+    const down = low();
+    m.setWaterRudders(1);
+    // Up: the blades swing back level with the float decks, well clear of the water.
+    expect(low()).toBeGreaterThan(down + 0.2);
+    expect(low()).toBeGreaterThan(Math.min(...U.floats.points.map((p) => p.y)) + 0.2);
+    m.setWaterRudders(0);
+    expect(low()).toBeCloseTo(down, 5);
   });
 
   it('draws in about 20 calls', () => {

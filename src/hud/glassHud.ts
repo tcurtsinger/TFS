@@ -49,7 +49,8 @@ export interface HudExtras {
 }
 
 export class GlassHud {
-  private readonly frame: HTMLElement;
+  /** The 1600×900 HUD frame (other HUD parts, like the map, are placed in it). */
+  readonly frame: HTMLElement;
   private readonly el: Record<string, Element> = {};
   private readonly text = new Map<Element, string>();
   private spdUnits: string | null = null;

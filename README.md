@@ -18,11 +18,20 @@ npm test           # automated checks
 | Throttle | R more, F less (or +/−) | RB more, LB less |
 | Pitch trim | T nose down, G nose up | D-pad ↑ nose down, ↓ nose up |
 | Camera | C: chase → cockpit → orbit; drag to look, wheel to zoom | Y; right stick to look, click to recentre |
+| Map | M: full map (a small one is always in the corner) | X |
 | Pause · Reset | Esc or P · Backspace | Menu · View |
+
+## Things to fly
+Pick one on the start or pause screen; Reset (Backspace) starts it again.
+- **Free flight** from the main basin above Mansfield Dam.
+- **Scenic tour:** four gates from Hippie Hollow to Mansfield Dam, against the clock.
+- **Marina landings:** a long final at each of five marinas, scored out of 100 on sink rate, distance from the mark and attitude.
+
+Best times and scores stay in the browser.
 
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.
-- `src/world`, `src/aircraft`, `src/input`, `src/camera`, `src/hud` — one module each, wired in `src/main.ts`.
+- `src/world`, `src/aircraft`, `src/input`, `src/camera`, `src/hud`, `src/activities` — one module each, wired in `src/main.ts`.
 - `tools/` — offline scripts (terrain bake). `public/` — baked assets served as-is.
 
 World units are meters, seconds, radians; +x east, +y up (meters MSL), −z north, origin at Mansfield Dam.
@@ -40,9 +49,13 @@ npm run bake:terrain -- --preview map.png   # also write a shaded map of the res
 - Surroundings: 64 m cells out to ~53 × 49 km, so the horizon is real hills. `world.bounds` is
   this whole area.
 - Lake Travis (~644 ft, as in the data) and Lake Austin (~483 ft) each have their own level.
-  Mansfield Dam itself is not in the data at this detail; the dry bed of Lake Travis up to full
-  pool (681 ft) is painted as bare bank.
+  The dry bed of Lake Travis up to full pool (681 ft) is painted as bare bank.
+- Mansfield Dam's concrete section is modeled (`src/world/damGeometry.ts`, traced from USGS aerial
+  photos): crest at 750 ft, road and parapets, spillway piers. The data smears it into a slope, so
+  the bake clears that slope away and `heightAt` includes the dam's top. Lake Travis meets its lake
+  side; Lake Austin starts at its foot.
 
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
+Mansfield Dam's line: traced from USGS The National Map orthoimagery (public domain).
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.

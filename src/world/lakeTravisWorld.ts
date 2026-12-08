@@ -13,6 +13,8 @@ import { TerrainChunks, type Rect } from './terrainChunks';
 import { Water } from './water';
 import { Sky } from './sky';
 import { terrainMaterial } from './terrainMaterial';
+import { buildDam } from './dam';
+import { MANSFIELD_DAM } from './damGeometry';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
@@ -55,7 +57,7 @@ export class LakeTravisWorld implements World {
     this.ringChunks.group.name = 'terrain (surroundings)';
 
     this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap);
-    this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring));
+    this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
     scene.add(this.root);
   }
 

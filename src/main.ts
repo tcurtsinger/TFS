@@ -10,6 +10,7 @@ import { FlightAudio } from './audio/flightAudio';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
+import { Activities } from './activities/activities';
 import './style.css';
 
 const app = document.getElementById('app')!;
@@ -31,6 +32,7 @@ const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
 const input = new GameInput(renderer.domElement);
+const activities = new Activities(scene, world, aircraft);
 // Wind, gusts and thermals follow the pause-screen settings.
 const weather = new LakeWeather(world, settings);
 onSettingsChange((s) => weather.configure(s));
@@ -42,7 +44,7 @@ const ctx: GameContext = {
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),
-  hud: new GameHud(hudRoot, input, world, aircraft),
+  hud: new GameHud(hudRoot, input, world, aircraft, activities),
 };
 // Dev builds only: reach the game from the browser console (window.tfs) to inspect or debug.
 if (import.meta.env.DEV) Object.assign(window, { tfs: { ...ctx, renderer } });
@@ -70,7 +72,8 @@ startLoop({
     ctx.input.update(dt);
     const a = ctx.input.actions;
     if (a.togglePause) paused = !paused;
-    if (a.reset) ctx.aircraft.reset(ctx.world);
+    // Reset restarts the current activity (or the default start in free flight).
+    if (a.reset) activities.restart();
     if (a.cycleCamera) ctx.cameraRig.cycle();
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
   },
@@ -81,6 +84,7 @@ startLoop({
   },
   render(alpha, dt) {
     ctx.aircraft.interpolate(paused ? 1 : alpha);
+    activities.update(dt, paused);
     ctx.cameraRig.update(dt, ctx.aircraft);
     ctx.world.update(dt, ctx.cameraRig.camera);
     audio.update(ctx.aircraft, paused, dt);

@@ -6,6 +6,7 @@ import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight } from './aircraft/floatUltralight';
 import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
+import { FlightAudio } from './audio/flightAudio';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -58,6 +59,9 @@ window.addEventListener('resize', resize);
 resize();
 loadingDone();
 
+const audio = new FlightAudio();
+if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
+
 // Start paused: the HUD shows the start screen until the player starts flying.
 let paused = true;
 let fps = 60;
@@ -83,6 +87,7 @@ startLoop({
     activities.update(dt, paused);
     ctx.cameraRig.update(dt, ctx.aircraft);
     ctx.world.update(dt, ctx.cameraRig.camera);
+    audio.update(ctx.aircraft, paused, dt);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
     renderer.render(ctx.scene, ctx.cameraRig.camera);
   },

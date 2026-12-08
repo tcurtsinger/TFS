@@ -27,7 +27,7 @@ const FADE = 500;
 /** Beyond NEAR, tiles draw a falling share of their trees: down to FAR_SHARE at the radius. */
 const NEAR = 900;
 const FAR_SHARE = 0.35;
-/** Tiles nearer than this draw rounder crowns (80 triangles instead of 20). */
+/** Tiles nearer than this draw rounder crowns with a trunk (320 + 12 triangles instead of 20). */
 const ROUND_NEAR = 600;
 /** Tile meshes built per frame (each is a few ms). */
 const BUILDS_PER_FRAME = 1;

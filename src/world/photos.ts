@@ -10,7 +10,8 @@
  *   - an overview of the whole detailed area at 8 m, used where no detail tile is loaded;
  *   - the ring of hills around it at 32 m.
  * A small index texture per streamed layer says which array slot holds each tile (0 = none), so
- * one material serves every terrain chunk (photoShader.ts).
+ * one material serves every terrain chunk (photoShader.ts). A new tile goes to the GPU on its own,
+ * with its own mipmaps (TileLayer.upload), one per layer per frame.
  */
 import {
   DataArrayTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, NearestFilter, RedFormat,
@@ -59,10 +60,15 @@ export class TileLayer {
   readonly index: DataTexture;
   private readonly indexData: Uint8Array;
   private readonly slots: number[];
+  /** Tiles downloading or downloaded and waiting for a slot. */
   private readonly loading = new Set<number>();
   private readonly failed = new Set<number>();
+  /** Downloaded tiles, in the order they came. */
+  private readonly ready: { tile: number; bitmap: ImageBitmap }[] = [];
   private readonly ctx2d: OffscreenCanvasRenderingContext2D;
   private wanted: number[] = [];
+  /** Framebuffers for building a slot's mipmaps on the GPU; false once that has failed. */
+  private mipFbs: { read: WebGLFramebuffer; draw: WebGLFramebuffer; checked: boolean } | null | false = null;
 
   constructor(
     private readonly baseUrl: string,
@@ -73,6 +79,8 @@ export class TileLayer {
     private readonly radius: number,
     slots: number,
     anisotropy: number,
+    /** For uploading tiles one at a time (three.js otherwise rebuilds the whole array's mipmaps). */
+    private readonly renderer: WebGLRenderer | null = null,
   ) {
     const { px, nx, nz } = grid;
     this.slots = new Array<number>(slots).fill(-1);
@@ -114,9 +122,13 @@ export class TileLayer {
     return this.wanted.filter((t) => !this.indexData[t] && !this.failed.has(t)).length;
   }
 
-  /** Stream tiles toward the camera: call once per frame. */
-  update(camera: Vector3): void {
+  /** Stream tiles toward the camera, placing at most `places` downloaded ones: call once per frame. */
+  update(camera: Vector3, places = 1): void {
     this.wanted = wantedTiles(this.origin, this.grid, this.have, camera, this.radius, this.slots.length);
+    for (let n = 0; n < places && this.ready.length; n++) {
+      const { tile, bitmap } = this.ready.shift()!;
+      this.place(tile, bitmap);
+    }
     for (const tile of this.wanted) {
       if (this.loading.size >= PARALLEL) break;
       if (this.indexData[tile] || this.loading.has(tile) || this.failed.has(tile)) continue;
@@ -125,34 +137,103 @@ export class TileLayer {
   }
 
   dispose(): void {
+    for (const { bitmap } of this.ready.splice(0)) bitmap.close();
+    if (this.mipFbs && this.renderer) {
+      const gl = this.renderer.getContext();
+      gl.deleteFramebuffer(this.mipFbs.read);
+      gl.deleteFramebuffer(this.mipFbs.draw);
+    }
     this.array.dispose();
     this.index.dispose();
   }
 
   private async fetchTile(tile: number): Promise<void> {
-    const { nx, px, file } = this.grid;
+    const { nx, file } = this.grid;
     const i = tile % nx, j = (tile - i) / nx;
     this.loading.add(tile);
     try {
       const bitmap = await loadImage(this.baseUrl + file.replace('{i}', String(i)).replace('{j}', String(j)));
-      this.ctx2d.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      const pixels = this.ctx2d.getImageData(0, 0, px, px).data;
-      const slot = this.freeSlot();
-      if (slot < 0) return;
-      (this.array.image.data as Uint8Array).set(pixels, slot * px * px * 4);
-      this.array.addLayerUpdate(slot);
-      this.array.needsUpdate = true;
-      this.slots[slot] = tile;
-      this.indexData[tile] = slot + 1;
-      this.index.needsUpdate = true;
+      this.ready.push({ tile, bitmap });
     } catch (err) {
       // A missing tile falls back to the coarser layer; say so once.
       this.failed.add(tile);
-      console.warn(`photos: tile ${i},${j}:`, err);
-    } finally {
       this.loading.delete(tile);
+      console.warn(`photos: tile ${i},${j}:`, err);
     }
+  }
+
+  /** Put a downloaded tile in a slot, unless the camera has left it behind. */
+  private place(tile: number, bitmap: ImageBitmap): void {
+    this.loading.delete(tile);
+    const slot = this.wanted.includes(tile) ? this.freeSlot() : -1;
+    if (slot < 0) {
+      bitmap.close();
+      return;
+    }
+    const { px } = this.grid;
+    this.ctx2d.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const pixels = this.ctx2d.getImageData(0, 0, px, px).data;
+    const bytes = px * px * 4;
+    const data = this.array.image.data as Uint8Array;
+    data.set(pixels, slot * bytes);
+    this.upload(slot, data.subarray(slot * bytes, (slot + 1) * bytes));
+    this.slots[slot] = tile;
+    this.indexData[tile] = slot + 1;
+    this.index.needsUpdate = true;
+  }
+
+  /**
+   * Send one slot to the GPU. Once the array is there, this writes the slot and builds its mipmaps
+   * level by level with 2:1 blits (each averages 2x2 pixels), ~0.5 ms; three.js would rebuild the
+   * mipmaps of every slot, ~6 ms a tile. Until then (or without WebGL 2 blits), three.js does it.
+   */
+  private upload(slot: number, pixels: Uint8Array): void {
+    const r = this.renderer;
+    const props = r?.properties.get(this.array) as { __webglTexture?: WebGLTexture; __version?: number } | undefined;
+    if (r && this.mipFbs !== false && props?.__webglTexture && props.__version === this.array.version) {
+      if (this.uploadSlot(r, props.__webglTexture, slot, pixels)) return;
+      this.mipFbs = false;
+    }
+    this.array.addLayerUpdate(slot);
+    this.array.needsUpdate = true;
+  }
+
+  /** Write a slot and its mipmaps straight to the GPU texture; false if the blits can't be done. */
+  private uploadSlot(r: WebGLRenderer, texture: WebGLTexture, slot: number, pixels: Uint8Array): boolean {
+    const gl = r.getContext() as WebGL2RenderingContext;
+    const { state } = r;
+    const { px } = this.grid;
+    state.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+    // Through three's state, which caches these.
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const p of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]) state.pixelStorei(p, 0);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, slot, px, px, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
+    const fbs = (this.mipFbs ||= { read: gl.createFramebuffer()!, draw: gl.createFramebuffer()!, checked: false });
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, fbs.read);
+    state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbs.draw);
+    state.disable(gl.SCISSOR_TEST); // the only state a blit heeds (three sets it again per render)
+    let ok = true;
+    for (let level = 1, size = px; size > 1; level++, size >>= 1) {
+      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, level - 1, slot);
+      gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, level, slot);
+      if (!fbs.checked) {
+        // Once: the photos' sRGB format must be blittable (it is in WebGL 2).
+        fbs.checked = true;
+        ok = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+          && gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        if (!ok) break;
+      }
+      gl.blitFramebuffer(0, 0, size, size, 0, 0, size >> 1, size >> 1, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    }
+    gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, null, 0, 0);
+    gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, null, 0, 0);
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    return ok;
   }
 
   /** A free slot, or the one holding the tile least wanted now (-1 if all are wanted). */
@@ -250,14 +331,14 @@ export class GroundPhotos {
     readonly meta: ImageryMeta,
     overview: ImageBitmap,
     ring: ImageBitmap,
-    renderer: WebGLRenderer,
+    private readonly renderer: WebGLRenderer,
     sharp: boolean,
   ) {
     const anisotropy = (this.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()));
     this.overview = photoTexture(overview, anisotropy);
     this.ring = photoTexture(ring, anisotropy);
     const { core } = meta;
-    this.detail = new TileLayer(baseUrl, core, core.tiles, null, DETAIL.radius, DETAIL.slots, anisotropy);
+    this.detail = new TileLayer(baseUrl, core, core.tiles, null, DETAIL.radius, DETAIL.slots, anisotropy, renderer);
     this.setSharp(sharp);
   }
 
@@ -273,7 +354,9 @@ export class GroundPhotos {
   setSharp(on: boolean): void {
     const { core, sharp } = this.meta;
     if (on && sharp && !this.sharpLayer) {
-      this.sharpLayer = new TileLayer(this.baseUrl, core, sharp, new Set(sharp.tiles), SHARP.radius, SHARP.slots, this.anisotropy);
+      this.sharpLayer = new TileLayer(
+        this.baseUrl, core, sharp, new Set(sharp.tiles), SHARP.radius, SHARP.slots, this.anisotropy, this.renderer,
+      );
     } else if (!on && this.sharpLayer) {
       this.sharpLayer.dispose();
       this.sharpLayer = null;
@@ -290,22 +373,22 @@ export class GroundPhotos {
     return this.detail.loaded;
   }
 
-  /** Stream tiles toward the camera: call once per frame. */
-  update(camera: Vector3): void {
-    this.detail.update(camera);
-    this.sharp?.update(camera);
+  /** Stream tiles toward the camera, placing at most `places` per layer: call once per frame. */
+  update(camera: Vector3, places = 1): void {
+    this.detail.update(camera, places);
+    this.sharp?.update(camera, places);
   }
 
-  /** Wait until the tiles around `camera` are in (for the loading screen). */
+  /** Wait until the tiles around `camera` are in (for the loading screen, so no one-per-frame limit). */
   async preload(camera: Vector3, onProgress: (fraction: number) => void = () => {}): Promise<void> {
-    this.update(camera);
+    this.update(camera, Infinity);
     const total = this.missing;
     while (true) {
       const missing = this.missing;
       onProgress(total ? 1 - missing / total : 1);
       if (!missing) return;
       await new Promise((r) => setTimeout(r, 30));
-      this.update(camera);
+      this.update(camera, Infinity);
     }
   }
 

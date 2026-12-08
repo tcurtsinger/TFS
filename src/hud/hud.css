@@ -76,6 +76,7 @@
 /* Large: the tapes come close enough in to sit under the inset; keep their labels clear of it. */
 .ghud.hud-large { --tape-min: 282px; }
 .ghud .g-svg { position: absolute; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.65)); }
+.ghud .g-svg.g-off { display: none; }
 .ghud text { font-family: var(--num-font); fill: #fff; }
 .ghud .g-bg { fill: rgba(8, 16, 26, 0.34); stroke: rgba(255, 255, 255, 0.35); stroke-width: 1; }
 .ghud .g-tick { stroke: #fff; stroke-width: 2; }

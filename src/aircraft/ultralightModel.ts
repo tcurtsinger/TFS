@@ -17,7 +17,7 @@ import {
   BoxGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry, type Texture,
 } from 'three';
 import type { AircraftState } from '../core/contracts';
-import { CockpitGauges, type SpeedUnits } from './cockpitGauges';
+import { CockpitGauges, GAUGES_ASPECT, type SpeedUnits } from './cockpitGauges';
 import { surfaceAngles } from './controlSurfaces';
 import { PartBin, alongMatrix, at, cap, grid, tube } from './modelParts';
 
@@ -736,7 +736,7 @@ export function buildUltralightModel(): UltralightModel {
   root.add(stick);
 
   // Gauges on the pod's face, and the windscreen ahead of it.
-  const face = mesh(new PlaneGeometry(0.3, 0.3 / 3.2), gaugeMat, 'gauges');
+  const face = mesh(new PlaneGeometry(0.3, 0.3 / GAUGES_ASPECT), gaugeMat, 'gauges');
   face.position.copy(POD_AT);
   face.rotation.x = POD_TILT;
   face.translateZ(0.036);

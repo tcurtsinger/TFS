@@ -42,6 +42,7 @@ export class Spray {
   private readonly alpha = new Float32Array(MAX);
   private readonly size = new Float32Array(MAX);
   private readonly geo = new BufferGeometry();
+  private readonly material: ShaderMaterial;
   private live = 0;
   private carry = 0;
   /** Deterministic pseudo-random sequence. */
@@ -52,22 +53,24 @@ export class Spray {
     this.geo.setAttribute('alpha', new BufferAttribute(this.alpha, 1));
     this.geo.setAttribute('size', new BufferAttribute(this.size, 1));
     this.geo.setDrawRange(0, 0);
-    const material = new ShaderMaterial({
+    const material = (this.material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: NormalBlending,
-      uniforms: { scale: { value: 600 } },
+      // Pixels per meter at 1 m from the camera; set from the real view by setView().
+      uniforms: { scale: { value: 600 }, maxSize: { value: 48 } },
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
         attribute float alpha;
         attribute float size;
         uniform float scale;
+        uniform float maxSize;
         varying float vAlpha;
         void main() {
           vAlpha = alpha;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = clamp(size * scale / -mv.z, 1.0, 48.0);
+          gl_PointSize = clamp(size * scale / -mv.z, 1.0, maxSize);
           gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
         }`,
@@ -81,7 +84,7 @@ export class Spray {
           if (r > 1.0) discard;
           gl_FragColor = vec4(0.93, 0.96, 1.0, vAlpha * (1.0 - r));
         }`,
-    });
+    }));
     const points = new Points(this.geo, material);
     points.frustumCulled = false;
     points.renderOrder = 2;
@@ -95,6 +98,16 @@ export class Spray {
       this.simulate(Math.min(dt, 0.05));
     }
     this.writeAttributes();
+  }
+
+  /**
+   * Match the view so `size` is the droplet's real size in meters, whatever the pixel ratio or
+   * camera field of view. bufferHeight: drawing-buffer pixels; fovDeg: the camera's vertical FOV.
+   */
+  setView(bufferHeight: number, fovDeg: number): void {
+    this.material.uniforms.scale.value = bufferHeight / (2 * Math.tan((fovDeg * Math.PI) / 360));
+    // Droplets right at the lens would fill the screen: cap them at ~5% of its height.
+    this.material.uniforms.maxSize.value = Math.max(8, bufferHeight * 0.05);
   }
 
   /** Remove every particle (reset). */

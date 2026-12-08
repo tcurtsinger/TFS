@@ -1,5 +1,5 @@
 import { loadingDone, loadingFailed, loadingProgress } from './hud/loading';
-import { Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import { Scene, Vector2, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
@@ -60,6 +60,7 @@ loadingDone();
 
 const audio = new FlightAudio();
 const spray = new Spray();
+const bufferSize = new Vector2();
 scene.add(spray.object);
 if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
 
@@ -91,6 +92,7 @@ startLoop({
     ctx.world.update(dt, ctx.cameraRig.camera);
     audio.update(ctx.aircraft, paused, dt);
     spray.update(dt, ctx.aircraft, ctx.world, paused);
+    spray.setView(renderer.getDrawingBufferSize(bufferSize).y, ctx.cameraRig.camera.fov);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
     renderer.render(ctx.scene, ctx.cameraRig.camera);
   },

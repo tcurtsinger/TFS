@@ -1,0 +1,114 @@
+/**
+ * Shared contracts between world, aircraft, input, camera and HUD.
+ * Units: meters, seconds, radians. Axes: +x east, +y up (meters MSL), -z north.
+ * Origin: Mansfield Dam (see core/geo.ts) at sea level.
+ */
+import type { Object3D, Quaternion, Scene, Vector3, PerspectiveCamera } from 'three';
+
+export interface World {
+  /**
+   * Ground height (meters MSL) at a world x/z, on the same triangles as the most detailed terrain
+   * mesh. Under a lake this is the lake bottom. Outside `bounds` it clamps to the edge.
+   */
+  heightAt(x: number, z: number): number;
+  /** Water surface height (meters MSL) at x/z, or null on dry land. Each lake has its own level. */
+  waterLevelAt(x: number, z: number): number | null;
+  /** waterLevelAt(x, z) !== null. */
+  isWater(x: number, z: number): boolean;
+  /** Map extent in world meters. */
+  readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Called once per rendered frame (water animation, terrain LOD around the camera). */
+  update(dt: number, camera: PerspectiveCamera): void;
+}
+
+/** Continuous pilot intent. Read every physics step; constant across one frame's steps. */
+export interface Controls {
+  /** +1 = nose up (stick back). */
+  pitch: number;
+  /** +1 = roll right. */
+  roll: number;
+  /** +1 = nose right (right rudder). */
+  yaw: number;
+  /** 0..1 lever position; stays where it is left. */
+  throttle: number;
+  /** 0..1 (water rudder / brake). */
+  brake: number;
+}
+
+/** One-shot actions: true for exactly one frame. Read in the frame loop, never in the physics step. */
+export interface Actions {
+  cycleCamera: boolean;
+  togglePause: boolean;
+  reset: boolean;
+}
+
+export interface Input {
+  readonly controls: Controls;
+  readonly actions: Actions;
+  /** Poll devices and refresh controls/actions. Called once per frame before physics. */
+  update(dt: number): void;
+}
+
+export interface AircraftState {
+  position: Vector3;
+  quaternion: Quaternion;
+  /** World-frame velocity, m/s. */
+  velocity: Vector3;
+  /** True airspeed, m/s. */
+  airspeed: number;
+  /** Angle of attack, radians. */
+  aoa: number;
+  /** Sideslip angle, radians (+ = air coming from the right). */
+  sideslip: number;
+  altitudeMSL: number;
+  altitudeAGL: number;
+  /** m/s, + = climbing. */
+  verticalSpeed: number;
+  /** Compass heading, radians: 0 = north, clockwise positive, 0..2π. */
+  heading: number;
+  /** 0..1 as the engine sees it. */
+  throttle: number;
+  rpm: number;
+  /** 0..1 fraction of a full tank. */
+  fuel: number;
+  stallWarning: boolean;
+  /** Touching water or ground (floats). */
+  onGround: boolean;
+  crashed: boolean;
+}
+
+export interface Aircraft {
+  readonly state: AircraftState;
+  /** Smoothed render transform. Cameras follow this, never state.position. */
+  readonly object3d: Object3D;
+  /** Pilot eye position in aircraft space (for the cockpit camera). */
+  readonly eyeOffset: Vector3;
+  /** Advance physics by a fixed step. */
+  step(dt: number, controls: Controls, world: World): void;
+  /** Blend render transform between previous and current physics state (alpha 0..1). */
+  interpolate(alpha: number): void;
+  /** Put the aircraft back at the start (airborne over Mansfield Dam). */
+  reset(world: World): void;
+}
+
+export interface CameraRig {
+  readonly camera: PerspectiveCamera;
+  /** Current mode name, for the HUD. */
+  readonly mode: string;
+  cycle(): void;
+  update(dt: number, aircraft: Aircraft): void;
+  resize(width: number, height: number): void;
+}
+
+export interface Hud {
+  update(state: AircraftState, info: { paused: boolean; cameraMode: string; fps: number }): void;
+}
+
+export interface GameContext {
+  scene: Scene;
+  world: World;
+  aircraft: Aircraft;
+  input: Input;
+  cameraRig: CameraRig;
+  hud: Hud;
+}

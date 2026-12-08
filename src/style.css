@@ -1,0 +1,8 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+#app, #app canvas { position: fixed; inset: 0; display: block; }
+#hud { position: fixed; inset: 0; pointer-events: none; }
+.placeholder-hud {
+  position: absolute; left: 16px; top: 16px; margin: 0; padding: 10px 12px;
+  font: 14px/1.4 ui-monospace, Menlo, monospace; color: #fff;
+  background: rgba(0, 0, 0, 0.45); border-radius: 6px;
+}

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, instanceTint, isCanopy, placeTrees, type TileInput } from './trees';
+import type { InstancedMesh, MeshLambertMaterial } from 'three';
+import { GRAPHICS } from '../core/graphics';
+import type { GroundPhotos } from './photos';
+import { CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, instanceTint, isCanopy, placeTrees, type TileInput } from './trees';
 
 /** Canopy limits of the NAIP photos (tools/bake-imagery/naip.mjs NAIP_CANOPY). */
 const NAIP = { lum: 105, dark: 80 };
@@ -120,5 +123,48 @@ describe('cedars and live oaks', () => {
     expect(oak.every((v) => v < 0)).toBe(true);
     expect(cedar[0] / cedar[2]).toBeLessThan(oak[0] / oak[2]);
     expect(cedar[1]).toBeLessThan(-oak[1]);
+  });
+});
+
+describe('trees by graphics level', () => {
+  // A row of four 1 km photo tiles of woods (4 m pixels); the camera over the first, so the others
+  // are 0.9, 1.9 and 2.9 km off.
+  const px = 256;
+  const woods = new Uint8Array(px * px * 4);
+  for (let k = 0; k < px * px; k++) woods.set([...WOODS, 255], k * 4);
+  const photos = {
+    meta: { core: { minX: 0, minZ: 0, tiles: { size: 1024, px, nx: 4, nz: 1 } } },
+    tilePixels: () => woods,
+  } as unknown as GroundPhotos;
+  const camera = { x: 100, y: 400, z: 500 } as never;
+  const grow = (t: Trees) => {
+    for (let k = 0; k < 8; k++) t.update(camera);
+    const meshes = t.group.children as InstancedMesh[];
+    return {
+      tiles: meshes.filter((m) => m.count > 0).length,
+      nearTriangles: meshes[0].geometry.index!.count / 3,
+      leaves: 'TREE_LEAVES' in (meshes[0].material as MeshLambertMaterial).defines!,
+    };
+  };
+
+  it('draws fewer, plainer trees on low: a shorter range, 80-triangle crowns, no leaf clumps', () => {
+    const high = new Trees(photos, land, GRAPHICS.high.trees);
+    const low = new Trees(photos, land, GRAPHICS.low.trees);
+    // 180-triangle crowns (80 on low) and a 12-triangle trunk near the camera.
+    expect(grow(high)).toEqual({ tiles: 3, nearTriangles: 192, leaves: true });
+    expect(grow(low)).toEqual({ tiles: 2, nearTriangles: 92, leaves: false });
+    // About half the triangles over thick woods.
+    expect(low.triangles).toBeLessThan(high.triangles * 0.6);
+  });
+
+  it('changes level in flight', () => {
+    const t = new Trees(photos, land, GRAPHICS.high.trees);
+    const high = grow(t), drawn = t.drawn;
+    t.setLevel(GRAPHICS.low.trees);
+    expect(grow(t)).toEqual({ tiles: 2, nearTriangles: 92, leaves: false });
+    expect(t.drawn).toBeLessThan(drawn);
+    t.setLevel(GRAPHICS.high.trees);
+    expect(grow(t)).toEqual(high);
+    expect(t.drawn).toBe(drawn);
   });
 });

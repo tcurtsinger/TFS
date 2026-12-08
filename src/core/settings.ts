@@ -1,3 +1,5 @@
+import type { GraphicsQuality } from './graphics';
+
 /** Player settings, changed on the pause screen and kept in localStorage between visits. */
 export interface Settings {
   /** Airspeed shown in knots or miles per hour. */
@@ -17,6 +19,8 @@ export interface Settings {
   vario: boolean;
   /** Cameras shake with stall buffet and water chop, and bob with g-load. */
   cameraShake: boolean;
+  /** Graphics quality: high, or low for older graphics cards and laptops (core/graphics.ts). */
+  graphics: GraphicsQuality;
   /** Ground look: aerial photos, or the painted colors (lighter on old graphics cards). */
   ground: 'photos' | 'painted';
   /** Trees where the photos show woods (off is lighter on old graphics cards). */
@@ -40,6 +44,7 @@ const DEFAULTS: Settings = {
   thermals: true,
   vario: false,
   cameraShake: true,
+  graphics: 'high',
   ground: 'photos',
   trees: true,
   buildings: true,
@@ -69,6 +74,7 @@ function sanitize(s: Settings): Settings {
     thermals: s.thermals !== false,
     vario: s.vario === true,
     cameraShake: s.cameraShake !== false,
+    graphics: s.graphics === 'low' ? 'low' : 'high',
     ground: s.ground === 'painted' ? 'painted' : 'photos',
     trees: s.trees !== false,
     buildings: s.buildings !== false,

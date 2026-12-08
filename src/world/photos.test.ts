@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { wantedTiles, type ImageryMeta } from './photos';
+import { DataArrayTexture, DataTexture } from 'three';
+import { wantedTiles, type GroundPhotos, type ImageryMeta } from './photos';
+import { photoUniforms } from './photoShader';
 import type { TerrainMeta } from './terrainData';
 
 type Fs = { readFileSync(path: URL, enc?: string): Uint8Array | string; existsSync(path: URL): boolean };
@@ -125,5 +127,33 @@ describe('photo tile streaming', () => {
     let most = 0;
     for (let x = 1024; x < 1536; x += 37) for (let z = 1024; z < 1536; z += 41) most = Math.max(most, wantedTiles(origin, grid, null, { x, z }, 1000, 999).length);
     expect(most).toBeLessThanOrEqual(24);
+  });
+});
+
+describe('the sharp layer on and off', () => {
+  it('points the shader at the sharp squares while they stream, and at an empty stand-in when off', () => {
+    const layer = { array: new DataArrayTexture(), index: new DataTexture() };
+    // GroundPhotos as photoUniforms reads it; `sharp` goes null when setSharp(false) drops the layer.
+    const photos = {
+      meta: {
+        core: { minX: 0, minZ: 0, maxX: 10240, maxZ: 9216, tiles: { size: 1024, nx: 10, nz: 9 } },
+        ring: { minX: -20000, minZ: -20000, maxX: 30000, maxZ: 30000 },
+        sharp: { size: 512, nx: 20, nz: 18 },
+      },
+      detail: { array: null, index: null },
+      sharp: layer as typeof layer | null,
+    };
+    const u = photoUniforms(photos as unknown as GroundPhotos);
+    expect(u.photoSharp.value).toBe(layer.array);
+    expect(u.photoSharpIndex.value).toBe(layer.index);
+    expect(u.photoSharpCount.value.toArray()).toEqual([20, 18]);
+    photos.sharp = null;
+    // One square, no tile in it: every lookup falls through to the detail tiles.
+    const index = u.photoSharpIndex.value;
+    expect([index.image.width, index.image.height, (index.image.data as Uint8Array)[0]]).toEqual([1, 1, 0]);
+    expect(u.photoSharp.value).not.toBe(layer.array);
+    expect(u.photoSharpCount.value.toArray()).toEqual([1, 1]);
+    photos.sharp = layer;
+    expect(u.photoSharp.value).toBe(layer.array);
   });
 });

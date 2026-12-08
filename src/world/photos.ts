@@ -211,15 +211,15 @@ export class GroundPhotos {
   readonly ring: Texture;
   /** The 1 km detail tiles. */
   readonly detail: TileLayer;
-  /** The sharp squares near the water (null with the older photos). */
-  readonly sharp: TileLayer | null;
+  private sharpLayer: TileLayer | null = null;
+  private readonly anisotropy: number;
 
   /**
    * Load the metadata, the overview and the ring from the first of `baseUrls` that has them (the
-   * tiles stream in later).
+   * tiles stream in later). `sharp`: stream the sharp squares, when the set has them (setSharp).
    */
   static async load(
-    baseUrls: string[], renderer: WebGLRenderer, onProgress: (fraction: number) => void = () => {},
+    baseUrls: string[], renderer: WebGLRenderer, onProgress: (fraction: number) => void = () => {}, sharp = true,
   ): Promise<GroundPhotos> {
     let lastError: unknown = null;
     for (const baseUrl of baseUrls) {
@@ -240,24 +240,44 @@ export class GroundPhotos {
         step(loadImage(baseUrl + meta.core.overview.file)),
         step(loadImage(baseUrl + meta.ring.file)),
       ]);
-      return new GroundPhotos(baseUrl, meta, overview, ring, renderer);
+      return new GroundPhotos(baseUrl, meta, overview, ring, renderer, sharp);
     }
     throw lastError ?? new Error('photos: no photo set');
   }
 
   private constructor(
-    baseUrl: string,
+    private readonly baseUrl: string,
     readonly meta: ImageryMeta,
     overview: ImageBitmap,
     ring: ImageBitmap,
     renderer: WebGLRenderer,
+    sharp: boolean,
   ) {
-    const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const anisotropy = (this.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()));
     this.overview = photoTexture(overview, anisotropy);
     this.ring = photoTexture(ring, anisotropy);
-    const { core, sharp } = meta;
+    const { core } = meta;
     this.detail = new TileLayer(baseUrl, core, core.tiles, null, DETAIL.radius, DETAIL.slots, anisotropy);
-    this.sharp = sharp ? new TileLayer(baseUrl, core, sharp, new Set(sharp.tiles), SHARP.radius, SHARP.slots, anisotropy) : null;
+    this.setSharp(sharp);
+  }
+
+  /** The sharp squares near the water: null with the older photos, or while turned off. */
+  get sharp(): TileLayer | null {
+    return this.sharpLayer;
+  }
+
+  /**
+   * Stream the sharp squares (when this set has them), or drop them and free their memory (the
+   * low graphics setting). The ground and roofs fall back to the detail tiles at once.
+   */
+  setSharp(on: boolean): void {
+    const { core, sharp } = this.meta;
+    if (on && sharp && !this.sharpLayer) {
+      this.sharpLayer = new TileLayer(this.baseUrl, core, sharp, new Set(sharp.tiles), SHARP.radius, SHARP.slots, this.anisotropy);
+    } else if (!on && this.sharpLayer) {
+      this.sharpLayer.dispose();
+      this.sharpLayer = null;
+    }
   }
 
   /** The detail tiles' pixels (RGBA, row 0 north) of tile i, j while it is loaded, else null. */

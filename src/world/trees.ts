@@ -13,23 +13,29 @@
  */
 import {
   BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedBufferAttribute,
-  InstancedMesh, MeshLambertMaterial, type Vector3,
+  InstancedMesh, MeshLambertMaterial, Vector2, type Vector3,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World } from '../core/contracts';
+import { GRAPHICS, type GraphicsLevel } from '../core/graphics';
 import type { GroundPhotos } from './photos';
 
 /** Meters between tree spots (each spot gets at most one tree, jittered within it). */
 export const TREE_SPACING = 9;
 /** The photo is read in patches this wide (m): the size the canopy test was tuned on. */
 const PATCH = 4;
-/** Trees stand within this distance of the camera (flat), shrinking away over the last FADE m. */
-const TREE_RADIUS = 2_200;
+/**
+ * Trees stand within the graphics level's range of the camera (flat, core/graphics.ts), shrinking
+ * away over the last FADE m.
+ */
 const FADE = 500;
-/** Beyond NEAR, tiles draw a falling share of their trees: down to FAR_SHARE at the radius. */
+/** Beyond NEAR, tiles draw a falling share of their trees: down to FAR_SHARE at the range. */
 const NEAR = 900;
 const FAR_SHARE = 0.35;
-/** Tiles nearer than this draw rounder crowns with a trunk (320 + 12 triangles instead of 20). */
+/**
+ * Tiles nearer than this draw rounder crowns with a trunk (180 + 12 triangles, or 80 + 12 on the
+ * low graphics setting, instead of 20).
+ */
 const ROUND_NEAR = 600;
 /** Tile meshes built per frame (each is a few ms). */
 const BUILDS_PER_FRAME = 1;
@@ -171,17 +177,44 @@ interface Block {
 export class Trees {
   readonly group = new Group();
   private readonly blocks = new Map<number, Block>();
-  /** Rounder crowns for near tiles, cheaper ones farther out. */
-  private readonly round = crownGeometry(2);
-  private readonly rough = crownGeometry(0);
+  /** Rounder crowns for near tiles (by graphics level), cheaper ones farther out. */
+  private readonly crowns = [crownGeometry(0), crownGeometry(1), crownGeometry(2)] as const;
+  private round: BufferGeometry;
+  private readonly rough = this.crowns[0];
   private readonly material: MeshLambertMaterial;
+  private readonly range: { value: Vector2 };
+  private radius = 0;
 
   constructor(
     private readonly photos: GroundPhotos,
     private readonly world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>,
+    level: GraphicsLevel['trees'] = GRAPHICS.high.trees,
   ) {
     this.group.name = 'trees';
-    this.material = crownMaterial();
+    ({ material: this.material, range: this.range } = crownMaterial());
+    this.round = this.crowns[level.nearDetail];
+    this.setLevel(level);
+  }
+
+  /** Range, near crowns and leaf clumps by graphics level (core/graphics.ts). */
+  setLevel(level: GraphicsLevel['trees']): void {
+    this.radius = level.radius;
+    this.range.value.set(level.radius - FADE, level.radius);
+    this.round = this.crowns[level.nearDetail];
+    const leaves = 'TREE_LEAVES' in this.material.defines!;
+    if (leaves !== level.leaves) {
+      if (level.leaves) this.material.defines!.TREE_LEAVES = '';
+      else delete this.material.defines!.TREE_LEAVES;
+      this.material.needsUpdate = true;
+    }
+    // The next update gives near tiles the new crowns, and shares and drops tiles by the new range.
+  }
+
+  /** Triangles in the crowns drawn now, before culling (for checks). */
+  get triangles(): number {
+    let n = 0;
+    for (const b of this.blocks.values()) n += (b.mesh.count * b.mesh.geometry.index!.count) / 3;
+    return n;
   }
 
   /** Trees drawn now (for checks). */
@@ -194,28 +227,29 @@ export class Trees {
   update(camera: Vector3): void {
     const { minX, minZ, tiles } = this.photos.meta.core;
     const { size, nx, nz } = tiles;
-    const reach = TREE_RADIUS + size;
-    // Drop tiles out of range.
+    const radius = this.radius;
+    const reach = radius + size;
+    // Drop tiles out of range; kept ones draw nothing until the loop below finds them in range.
     for (const [tile, b] of this.blocks) {
       if (Math.hypot(b.cx - camera.x, b.cz - camera.z) > reach + 500) {
         this.group.remove(b.mesh);
         b.mesh.dispose();
         this.blocks.delete(tile);
-      }
+      } else b.mesh.count = 0;
     }
     // Build missing tiles in range, nearest first; set each tile's share of its trees.
     const todo: { tile: number; i: number; j: number; d: number }[] = [];
-    const i0 = Math.max(0, Math.floor((camera.x - TREE_RADIUS - minX) / size)), i1 = Math.min(nx - 1, Math.floor((camera.x + TREE_RADIUS - minX) / size));
-    const j0 = Math.max(0, Math.floor((camera.z - TREE_RADIUS - minZ) / size)), j1 = Math.min(nz - 1, Math.floor((camera.z + TREE_RADIUS - minZ) / size));
+    const i0 = Math.max(0, Math.floor((camera.x - radius - minX) / size)), i1 = Math.min(nx - 1, Math.floor((camera.x + radius - minX) / size));
+    const j0 = Math.max(0, Math.floor((camera.z - radius - minZ) / size)), j1 = Math.min(nz - 1, Math.floor((camera.z + radius - minZ) / size));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = minX + i * size, z = minZ + j * size;
         const d = Math.hypot(Math.max(x - camera.x, 0, camera.x - x - size), Math.max(z - camera.z, 0, camera.z - z - size));
-        if (d > TREE_RADIUS) continue;
+        if (d > radius) continue;
         const tile = j * nx + i;
         const block = this.blocks.get(tile);
         if (block) {
-          block.mesh.count = Math.ceil(block.trees * share(d));
+          block.mesh.count = Math.ceil(block.trees * share(d, radius));
           block.mesh.geometry = d < ROUND_NEAR ? this.round : this.rough;
         }
         else todo.push({ tile, i, j, d });
@@ -231,7 +265,7 @@ export class Trees {
         pixels, px: tiles.px, x0: minX + t.i * size, z0: minZ + t.j * size, size, seed: t.tile, canopy: this.photos.meta.canopy,
       }, this.world);
       const mesh = this.instances(set, t.d < ROUND_NEAR ? this.round : this.rough);
-      mesh.count = Math.ceil(set.count * share(t.d));
+      mesh.count = Math.ceil(set.count * share(t.d, radius));
       this.blocks.set(t.tile, { mesh, trees: set.count, cx: minX + (t.i + 0.5) * size, cz: minZ + (t.j + 0.5) * size });
       this.group.add(mesh);
       built++;
@@ -241,8 +275,7 @@ export class Trees {
   dispose(): void {
     for (const b of this.blocks.values()) b.mesh.dispose();
     this.blocks.clear();
-    this.round.dispose();
-    this.rough.dispose();
+    for (const g of this.crowns) g.dispose();
     this.material.dispose();
   }
 
@@ -268,13 +301,13 @@ export class Trees {
   }
 }
 
-/** Share of a tile's trees drawn at distance `d` from the camera. */
-function share(d: number): number {
-  return d <= NEAR ? 1 : 1 - (1 - FAR_SHARE) * smoothstep(NEAR, TREE_RADIUS, d);
+/** Share of a tile's trees drawn at distance `d` from the camera, with trees out to `radius`. */
+function share(d: number, radius: number): number {
+  return d <= NEAR ? 1 : 1 - (1 - FAR_SHARE) * smoothstep(NEAR, radius, d);
 }
 
 /**
- * A unit crown, 1 m wide and standing on y = 0, for the shader to shape: a ball (20 or 80 triangles)
+ * A unit crown, 1 m wide and standing on y = 0, for the shader to shape: a ball (20, 80 or 180 triangles)
  * around (0, 0.5, 0) with normals pointing out from its middle, and for near trees a six-sided trunk
  * from y = 0 to 1 and radius 1 (the shader sizes it by kind). `part` is 0 on the crown, 1 on the trunk.
  */
@@ -334,16 +367,19 @@ const LEAF_FAR = 700;
 
 /**
  * Lambert, tinted per tree. The vertex shader shapes each crown by kind (see the top of this file),
- * darker toward the bottom and shrinking away near the edge of the range; the fragment shader adds
- * leaf clumps and their bump.
+ * darker toward the bottom and shrinking away near the edge of the range (`range`: where it starts
+ * and ends, m); with TREE_LEAVES defined, the fragment shader adds leaf clumps and their bump.
  */
-function crownMaterial(): MeshLambertMaterial {
+function crownMaterial(): { material: MeshLambertMaterial; range: { value: Vector2 } } {
   const material = new MeshLambertMaterial({ color: 0xffffff });
   material.name = 'tree crowns';
+  material.defines = { TREE_LEAVES: '' };
+  const range = { value: new Vector2() };
   const varyings = 'varying float vCrownY;\nvarying float vTreeKind;\nvarying float vTreePart;\nvarying vec3 vLeaf;';
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.treeRange = range;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${varyings}\nattribute float part;\nfloat treeKind;\n${NOISE_GLSL}`)
+      .replace('#include <common>', `#include <common>\n${varyings}\nattribute float part;\nuniform vec2 treeRange;\nfloat treeKind;\n${NOISE_GLSL}`)
       .replace(
         '#include <color_vertex>',
         /* glsl */ `#include <color_vertex>
@@ -386,7 +422,7 @@ function crownMaterial(): MeshLambertMaterial {
           // Leaf noise in meters around the tree (small numbers: no float trouble far from the origin).
           vLeaf = mat3(instanceMatrix) * transformed + seed;
           float d = distance(base.xz, cameraPosition.xz);
-          transformed *= 1.0 - smoothstep(${(TREE_RADIUS - FADE).toFixed(1)}, ${TREE_RADIUS.toFixed(1)}, d);
+          transformed *= 1.0 - smoothstep(treeRange.x, treeRange.y, d);
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -394,11 +430,16 @@ function crownMaterial(): MeshLambertMaterial {
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-        float leafFade = (1.0 - smoothstep(${LEAF_NEAR.toFixed(1)}, ${LEAF_FAR.toFixed(1)}, length(vViewPosition))) * (1.0 - vTreePart);
-        // Clumps of leaves about 1.5 m across on an oak, 1 m on a cedar, with dark gaps between.
-        float leafScale = vTreeKind > 0.5 ? 0.62 : 0.95;
-        float leaf = 0.65 * treeNoise(vLeaf * leafScale) + 0.35 * treeNoise(vLeaf * leafScale * 2.3 + 7.0);
-        leaf = mix(0.5, smoothstep(0.22, 0.78, leaf), leafFade);
+        #ifdef TREE_LEAVES
+          float leafFade = (1.0 - smoothstep(${LEAF_NEAR.toFixed(1)}, ${LEAF_FAR.toFixed(1)}, length(vViewPosition))) * (1.0 - vTreePart);
+          // Clumps of leaves about 1.5 m across on an oak, 1 m on a cedar, with dark gaps between.
+          float leafScale = vTreeKind > 0.5 ? 0.62 : 0.95;
+          float leaf = 0.65 * treeNoise(vLeaf * leafScale) + 0.35 * treeNoise(vLeaf * leafScale * 2.3 + 7.0);
+          leaf = mix(0.5, smoothstep(0.22, 0.78, leaf), leafFade);
+        #else
+          // Low graphics: the crown's even mid-tone, no clumps.
+          float leaf = 0.5;
+        #endif
         diffuseColor.rgb *= mix(0.55, 1.1, clamp(vCrownY, 0.0, 1.0)) * mix(0.62, 1.24, leaf);
         // Bark: grey-brown.
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.07, 0.055), vTreePart);`,
@@ -406,6 +447,7 @@ function crownMaterial(): MeshLambertMaterial {
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
+        #ifdef TREE_LEAVES
         {
           // Bump the leaf clumps (the standard derivative bump, from the clump noise).
           vec3 bp = -vViewPosition;
@@ -415,11 +457,12 @@ function crownMaterial(): MeshLambertMaterial {
           float det = dot(dpx, r1);
           vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
           normal = normalize(abs(det) * normal - grad * 0.5 * leafFade);
-        }`,
+        }
+        #endif`,
       );
   };
   material.customProgramCacheKey = () => 'tree-crowns-v2';
-  return material;
+  return { material, range };
 }
 
 function smoothstep(e0: number, e1: number, v: number): number {

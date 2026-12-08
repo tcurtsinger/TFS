@@ -6,6 +6,7 @@ import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight, START } from './aircraft/floatUltralight';
 import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
+import { GRAPHICS } from './core/graphics';
 import { FlightAudio } from './audio/flightAudio';
 import { Spray } from './effects/spray';
 import { AircraftShadow } from './effects/shadow';
@@ -23,14 +24,16 @@ const app = document.getElementById('app')!;
 const hudRoot = document.getElementById('hud')!;
 
 const renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, GRAPHICS[settings.graphics].maxPixelRatio));
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
 app.appendChild(renderer.domElement);
 
 const scene = new Scene();
 loadingProgress(null, 'Loading the lake…');
-const world = await LakeTravisWorld.load(scene, renderer, { preloadAt: START, onProgress: loadingProgress }).catch((err: unknown) => {
+const world = await LakeTravisWorld.load(scene, renderer, {
+  preloadAt: START, onProgress: loadingProgress, graphics: settings.graphics,
+}).catch((err: unknown) => {
   loadingFailed(err);
   throw err;
 });
@@ -59,7 +62,14 @@ onSettingsChange((s) => boats.setWind(s.windFromDeg, s.windSpeedKt));
 world.setGroundLook(settings.ground);
 world.setTrees(settings.trees);
 world.setBuildings(settings.buildings);
+let graphics = settings.graphics;
 onSettingsChange((s) => {
+  if (s.graphics !== graphics) {
+    graphics = s.graphics;
+    world.setGraphics(graphics);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, GRAPHICS[graphics].maxPixelRatio));
+    resize();
+  }
   world.setGroundLook(s.ground);
   world.setTrees(s.trees);
   world.setBuildings(s.buildings);

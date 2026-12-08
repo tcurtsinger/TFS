@@ -154,6 +154,8 @@ export class FloatUltralight implements Aircraft {
     s.crashReason = '';
     s.buffet = 0;
     s.gLoad = 1;
+    // Contact is worked out on the next step; until then nothing touches.
+    s.onGround = false;
     for (const c of this.contacts) c.wet = false;
     this.airborne = true;
     this.sinceContact = 0;
@@ -177,6 +179,8 @@ export class FloatUltralight implements Aircraft {
     s.crashReason = '';
     s.buffet = 0;
     s.gLoad = 1;
+    // Contact is worked out on the next step; until then nothing touches.
+    s.onGround = false;
     for (const c of this.contacts) c.wet = false;
     this.airborne = airborneAltitude !== undefined;
     this.sinceContact = 0;

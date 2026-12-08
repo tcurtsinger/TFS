@@ -76,6 +76,9 @@ describe('Spray', () => {
     run(a, spray, 4, c({ throttle: 1, pitch: 0.1 }));
     expect(spray.count).toBeGreaterThan(0);
     a.placeAt(lake, 5_000, 5_000, 0, 400);
+    a.clearEvents();
+    a.step(PHYSICS_DT, c({ throttle: 1 }), lake, calm);
+    a.interpolate(1);
     spray.update(1 / 60, a, lake, false);
     expect(spray.count).toBe(0);
   });

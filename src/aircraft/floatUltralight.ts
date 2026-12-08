@@ -122,6 +122,8 @@ export class FloatUltralight implements Aircraft {
   private readonly prevQuat = new Quaternion();
   private propAngle = 0;
   private prevPropAngle = 0;
+  /** The last step's inputs, which the model's control surfaces show. */
+  private readonly inputs = { pitch: 0, roll: 0, yaw: 0 };
 
   constructor(world: World, options: FloatUltralightOptions = {}) {
     this.assists = options.assists ?? true;
@@ -202,6 +204,9 @@ export class FloatUltralight implements Aircraft {
     const rollIn = clamp(controls.roll, -1, 1);
     const yawIn = clamp(controls.yaw, -1, 1);
     s.throttle = clamp(controls.throttle, 0, 1);
+    this.inputs.pitch = pitchIn;
+    this.inputs.roll = rollIn;
+    this.inputs.yaw = yawIn;
 
     // --- Air-relative velocity in body axes -------------------------------------------------
     _qInv.copy(s.quaternion).invert();
@@ -349,6 +354,7 @@ export class FloatUltralight implements Aircraft {
     let d = this.propAngle - this.prevPropAngle;
     if (d < 0) d += Math.PI * 2;
     this.model.setPropeller(this.prevPropAngle + d * alpha, this.state.rpm / U.engine.maxRpm);
+    this.model.setControls(this.inputs.pitch, this.inputs.roll, this.inputs.yaw);
   }
 
   /** Upwash at the left wingtip minus the right (body-up component of the wind), m/s. */

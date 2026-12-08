@@ -11,18 +11,27 @@ import { formatAloft, formatSink, type LogEntry } from '../activities/flightLog'
 import { bestLandingAnywhere } from '../activities/records';
 import { LANDMARKS } from '../core/landmarks';
 import type { GameInput } from '../input/gameInput';
+import {
+  bindKey, clearKey, firstKey, isReserved, keyLabel, keys, normalizeCode, onKeysChange, resetKeys, saveKeys, SLOTS,
+  type BindId,
+} from '../input/keyBindings';
 import './hud.css';
 
-const KEYBOARD: [string, string][] = [
-  ['Pitch', '<kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd><span class="note" data-pitch-note></span>'],
-  ['Roll', '<kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd>'],
-  ['Rudder', '<kbd>Q</kbd><kbd>E</kbd>'],
-  ['Throttle', '<kbd>R</kbd> more <kbd>F</kbd> less'],
-  ['Pitch trim', '<kbd>T</kbd> nose down <kbd>G</kbd> nose up'],
-  ['Camera', '<kbd>C</kbd> change · drag to look · scroll to zoom'],
-  ['Map · Photo', '<kbd>M</kbd> full map · <kbd>H</kbd> photo mode'],
-  ['Pause · Reset', '<kbd>Esc</kbd> or <kbd>P</kbd> · <kbd>⌫</kbd>'],
+/**
+ * The keyboard rows on the Keys tab, each key a button that changes it: a row's label, and its
+ * binds with a word for each where the row has two (Pitch: nose down, nose up).
+ */
+const KEY_ROWS: { label: string; binds: [BindId, string][] }[] = [
+  { label: 'Pitch', binds: [['pitchForward', 'nose down'], ['pitchBack', 'nose up']] },
+  { label: 'Roll', binds: [['rollLeft', 'left'], ['rollRight', 'right']] },
+  { label: 'Rudder', binds: [['rudderLeft', 'left'], ['rudderRight', 'right']] },
+  { label: 'Throttle', binds: [['throttleUp', 'more'], ['throttleDown', 'less']] },
+  { label: 'Pitch trim', binds: [['trimDown', 'nose down'], ['trimUp', 'nose up']] },
+  { label: 'Camera · Map · Photo', binds: [['camera', ''], ['map', ''], ['photo', '']] },
+  { label: 'Pause · Reset', binds: [['pause', ''], ['reset', '']] },
 ];
+const KEYS_NOTE = 'Click a key to change it. Mouse: drag the view to look, wheel to zoom.';
+const escapeHtml = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const GAMEPAD: [string, string][] = [
   ['Pitch &amp; roll', 'Left stick'],
   ['Rudder', '<kbd>LT</kbd><kbd>RT</kbd>'],
@@ -60,6 +69,8 @@ export class PauseMenu {
   private padName: string | null | undefined = undefined;
   /** The open tab: kept between pauses. */
   private tab: Tab = 'fly';
+  /** The key button waiting for a key press, if any. */
+  private capture: { id: BindId; slot: number } | null = null;
 
   constructor(
     root: HTMLElement,
@@ -104,7 +115,14 @@ export class PauseMenu {
             </div>
           </section>
           <section role="tabpanel" id="panel-keys" aria-labelledby="tab-keys" data-panel="keys">
-            <div class="cols"><div><h2>Keyboard</h2>${table(KEYBOARD)}</div><div><h2>Gamepad</h2>${table(GAMEPAD)}</div></div>
+            <div class="cols">
+              <div>
+                <h2>Keyboard</h2>
+                <table class="keys rebind" data-rebind></table>
+                <div class="rebind-foot"><span class="note" data-keys-note aria-live="polite"></span><button class="link" data-keys-reset>Reset keys</button></div>
+              </div>
+              <div><h2>Gamepad</h2>${table(GAMEPAD)}</div>
+            </div>
           </section>
           <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" data-panel="settings">
             <div class="form">
@@ -202,6 +220,31 @@ export class PauseMenu {
     this.onOff('[data-wx-vario]', (on) => (settings.vario = on));
     this.onOff('[data-shake]', (on) => (settings.cameraShake = on));
 
+    // Keys: click a key, then press the new one (Esc cancels, Delete removes it).
+    this.q('[data-rebind]').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-bind]');
+      if (!b) return;
+      const id = b.dataset.bind as BindId;
+      const slot = Number(b.dataset.slot);
+      if (this.capture?.id === id && this.capture.slot === slot) this.endCapture();
+      else this.startCapture(id, slot);
+    });
+    this.el.addEventListener('pointerdown', (e) => {
+      if (this.capture && !(e.target as HTMLElement).closest('[data-bind]')) this.endCapture();
+    });
+    // Before GameInput sees it (capture phase), so the key pressed doesn't also fly or unpause.
+    window.addEventListener('keydown', (e) => this.captureKey(e), { capture: true });
+    this.q('[data-keys-reset]').addEventListener('click', () => {
+      this.capture = null;
+      resetKeys();
+      saveKeys();
+      this.keysNote('Keys are back to the defaults.');
+    });
+    onKeysChange(() => {
+      this.renderKeys();
+      this.fillLede();
+    });
+
     // Tabs: click, or the arrow keys, Home and End along the tab row (the usual tab keys).
     const tabs = this.q('[data-tabs]');
     tabs.addEventListener('click', (e) => {
@@ -224,9 +267,11 @@ export class PauseMenu {
     });
     this.showTab(this.tab);
     this.syncSettings();
+    this.keysNote(KEYS_NOTE);
   }
 
   private showTab(id: Tab): void {
+    if (this.capture) this.endCapture();
     this.tab = id;
     for (const b of this.el.querySelectorAll<HTMLElement>('[data-tab]')) {
       const on = b.dataset.tab === id;
@@ -243,6 +288,7 @@ export class PauseMenu {
     const want = paused ? (this.started ? 'pause' : 'start') : null;
     if (want !== this.shown) {
       this.shown = want;
+      if (this.capture) this.endCapture();
       this.el.classList.toggle('on', want !== null);
       if (want) this.fill(want);
     }
@@ -259,15 +305,20 @@ export class PauseMenu {
     const start = screen === 'start';
     this.q('[data-eyebrow]').textContent = start ? 'Lake Travis · Texas' : 'Lake Travis Ultralight';
     this.q('[data-title]').textContent = start ? 'Lake Travis Ultralight' : 'Paused';
-    this.q('[data-lede]').textContent = start
-      ? 'A float ultralight, starting over the main basin just above Mansfield Dam. Land on the lake any time.'
-      : 'The flight is frozen. Press Esc or P to carry on.';
+    this.fillLede();
     const go = this.q<HTMLButtonElement>('[data-go]');
     go.textContent = start ? 'Start flying' : 'Resume';
     this.q('[data-reset]').style.display = start ? 'none' : '';
     this.fillActivities();
     this.fillLog(start);
     go.focus({ preventScroll: true });
+  }
+
+  /** The line under the title; the pause screen's names the pause keys. */
+  private fillLede(): void {
+    this.q('[data-lede]').textContent = this.shown !== 'pause'
+      ? 'A float ultralight, starting over the main basin just above Mansfield Dam. Land on the lake any time.'
+      : `The flight is frozen. Press Esc${keys.pause.length ? ` or ${firstKey('pause')}` : ''} to carry on.`;
   }
 
   /** One button per activity, the current one marked, with personal bests. */
@@ -311,6 +362,92 @@ export class PauseMenu {
         : '';
   }
 
+  /** The keyboard rows: each key a button, a "+" to add a second, the one being changed marked. */
+  private renderKeys(): void {
+    this.q('[data-rebind]').innerHTML = KEY_ROWS.map((row) => {
+      const cells = row.binds.map(([id, word]) => {
+        const list = keys[id];
+        const name = this.bindName(id);
+        const caps = Array.from({ length: Math.min(SLOTS, list.length + 1) }, (_, slot) => {
+          const code = list[slot];
+          const waiting = this.capture?.id === id && this.capture.slot === slot;
+          const cls = `cap${code ? '' : ' add'}${list.length === 0 ? ' none' : ''}${waiting ? ' waiting' : ''}`;
+          const label = code ? `${name}: ${keyLabel(code)}. Change it` : `${name}: add a key`;
+          const text = waiting ? '…' : code ? escapeHtml(keyLabel(code)) : '+';
+          return `<button class="${cls}" data-bind="${id}" data-slot="${slot}" aria-label="${escapeHtml(label)}">${text}</button>`;
+        });
+        const w = this.bindWord(id, word);
+        return `<span class="bind">${w ? `<small>${w}</small>` : ''}${id === 'pause' ? '<kbd title="Esc always pauses">Esc</kbd>' : ''}${caps.join('')}</span>`;
+      });
+      return `<tr><td>${row.label}</td><td>${cells.join('')}</td></tr>`;
+    }).join('');
+    if (this.capture) this.q(`[data-bind="${this.capture.id}"][data-slot="${this.capture.slot}"]`).focus({ preventScroll: true });
+  }
+
+  /** The word under a bind; the pitch keys' swap when pitch is inverted. */
+  private bindWord(id: BindId, word: string): string {
+    if (settings.invertPitch && (id === 'pitchForward' || id === 'pitchBack')) return id === 'pitchForward' ? 'nose up' : 'nose down';
+    return word;
+  }
+
+  /** A bind's name for the notes: "Throttle more", "Map". */
+  private bindName(id: BindId): string {
+    for (const row of KEY_ROWS) {
+      const i = row.binds.findIndex(([b]) => b === id);
+      if (i < 0) continue;
+      const w = this.bindWord(id, row.binds[i][1]);
+      return w ? `${row.label} ${w}` : row.label.split(' · ')[i];
+    }
+    return id;
+  }
+
+  private startCapture(id: BindId, slot: number): void {
+    this.capture = { id, slot };
+    this.renderKeys();
+    this.keysNote(`Press a key for ${this.bindName(id)}. Esc cancels${slot < keys[id].length ? ', Delete removes it' : ''}.`);
+  }
+
+  private endCapture(note = KEYS_NOTE): void {
+    const was = this.capture;
+    this.capture = null;
+    this.renderKeys();
+    this.keysNote(note);
+    if (was) this.q(`[data-bind="${was.id}"][data-slot="${Math.min(was.slot, keys[was.id].length)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** A key pressed while a key button waits for one: bind it, and say what moved. */
+  private captureKey(e: KeyboardEvent): void {
+    if (!this.capture || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    const { id, slot } = this.capture;
+    const code = normalizeCode(e.code);
+    const name = this.bindName(id);
+    if (code === 'Escape') return this.endCapture();
+    if (code === 'Delete') {
+      if (slot < keys[id].length) clearKey(id, slot);
+      saveKeys();
+      return this.endCapture(keys[id].length ? `${name}: key removed.` : `${name} now has no key.`);
+    }
+    if (isReserved(code)) {
+      this.keysNote(`${keyLabel(code)} is kept for the browser or photo mode. Press another key, or Esc to cancel.`);
+      return;
+    }
+    const from = bindKey(id, slot, code);
+    saveKeys();
+    const moved = from && from !== id;
+    this.endCapture(
+      moved
+        ? `${keyLabel(code)} moved here from ${this.bindName(from)}${keys[from].length ? '' : ', which now has no key'}.`
+        : `${name}: ${keyLabel(code)}.`,
+    );
+  }
+
+  private keysNote(text: string): void {
+    this.q('[data-keys-note]').textContent = text;
+  }
+
   private saveAndSync(): void {
     saveSettings();
     this.syncSettings();
@@ -326,7 +463,7 @@ export class PauseMenu {
     this.pressed('[data-ground]', settings.ground);
     this.pressed('[data-trees]', settings.trees ? 'on' : 'off');
     this.pressed('[data-hud-size]', settings.hudSize);
-    this.q('[data-pitch-note]').textContent = settings.invertPitch ? '↑ = nose up' : '↑ = nose down';
+    this.renderKeys();
     this.q<HTMLInputElement>('[data-volume]').value = String(Math.round(settings.volume * 100));
     this.q('[data-mute]').setAttribute('aria-pressed', String(settings.muted));
 

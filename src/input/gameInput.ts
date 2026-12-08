@@ -2,7 +2,8 @@
  * Keyboard + gamepad (+ mouse look) input. Produces the shared `controls` (continuous pilot intent)
  * and `actions` (one-shot presses), plus a `look` block that only the camera rig reads.
  *
- * Keyboard                         Gamepad (standard mapping)
+ * Keyboard (the defaults; the Keys tab changes them: keyBindings.ts)
+ *                                  Gamepad (standard mapping)
  *   Pitch    W/S or Up/Down          Left stick
  *            (Up = nose down)
  *   Roll     A/D or Left/Right       Left stick
@@ -13,17 +14,18 @@
  *   Look     drag mouse, wheel zoom  Right stick, click to recentre
  *   Map      M                       X
  *   Photo    H                       Left stick click
- *   Pause    Esc or P                Menu (Start)
+ *   Pause    Esc (fixed) or P        Menu (Start)
  *   Reset    Backspace               View (Back)
  *
  * In photo mode the flight controls hold still and the same keys fly the free camera:
  *   Move     W/S A/D (or arrows)     Left stick
  *   Down/up  Q/E (or F/R)            LT/RT
- *   Faster   Shift                   RB
- *   Save     Enter or Space          A
+ *   Faster   Shift (fixed)           RB
+ *   Save     Enter or Space (fixed)  A
  */
 import type { Actions, Controls, Input } from '../core/contracts';
 import { settings } from '../core/settings';
+import { bindOf, keys, loadKeyboardLayout, normalizeCode, type BindId } from './keyBindings';
 
 /** Camera look input. Refreshed once per frame by GameInput.update; read by the camera rig. */
 export interface LookInput {
@@ -61,10 +63,6 @@ const DEAD_ZONE = 0.08;
 /** 0 = linear stick, 1 = fully cubic. Softens small stick movements. */
 const EXPO = 0.35;
 
-const GAME_KEYS = new Set([
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace',
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyC', 'KeyP', 'KeyM', 'KeyH',
-]);
 /** Kept from the page only in photo mode, where no button needs them. */
 const PHOTO_KEYS = new Set(['Enter', 'Space']);
 
@@ -126,13 +124,17 @@ export class GameInput implements Input {
 
   /** @param view the element mouse-look drags on (the canvas). */
   constructor(view: HTMLElement) {
+    // The real key labels for this keyboard (Chrome and Edge), for the Keys tab and hints.
+    void loadKeyboardLayout();
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone (Cmd+R etc.)
-      if (GAME_KEYS.has(e.code) || (this.photo && PHOTO_KEYS.has(e.code))) e.preventDefault();
-      if (!e.repeat) this.pressed.add(e.code);
-      this.held.add(e.code);
+      const code = normalizeCode(e.code);
+      // Bound keys are the game's (no scrolling, no Backspace going back a page).
+      if (bindOf(code) || (this.photo && PHOTO_KEYS.has(code))) e.preventDefault();
+      if (!e.repeat) this.pressed.add(code);
+      this.held.add(code);
     });
-    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('keyup', (e) => this.held.delete(normalizeCode(e.code)));
     window.addEventListener('blur', () => {
       this.held.clear();
       this.endDrag();
@@ -176,35 +178,37 @@ export class GameInput implements Input {
   }
 
   update(dt: number): void {
-    const key = (...codes: string[]) => (codes.some((c) => this.held.has(c)) ? 1 : 0);
-    const tap = (...codes: string[]) => codes.some((c) => this.pressed.has(c));
+    // A bind is held or tapped when any of its keys is.
+    const key = (...ids: BindId[]) => (ids.some((id) => keys[id].some((c) => this.held.has(c))) ? 1 : 0);
+    const tap = (...ids: BindId[]) => ids.some((id) => keys[id].some((c) => this.pressed.has(c)));
     const pitchSign = settings.invertPitch ? -1 : 1;
 
     // ---- keyboard stick, smoothed so taps are gentle ----
-    const kp = (key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW')) * pitchSign;
-    const kr = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA');
-    const ky = key('KeyE') - key('KeyQ');
+    const kp = (key('pitchBack') - key('pitchForward')) * pitchSign;
+    const kr = key('rollRight') - key('rollLeft');
+    const ky = key('rudderRight') - key('rudderLeft');
     this.keyPitch = this.smoothKey(this.keyPitch, kp, dt);
     this.keyRoll = this.smoothKey(this.keyRoll, kr, dt);
     this.keyYaw = this.smoothKey(this.keyYaw, ky, dt);
 
-    let throttleDir = key('KeyR', 'Equal', 'NumpadAdd') - key('KeyF', 'Minus', 'NumpadSubtract');
-    let trimDir = key('KeyG') - key('KeyT');
+    let throttleDir = key('throttleUp') - key('throttleDown');
+    let trimDir = key('trimUp') - key('trimDown');
     let padPitch = 0;
     let padRoll = 0;
     let padYaw = 0;
 
-    let toggleMap = tap('KeyM');
-    let togglePhoto = tap('KeyH') || this.photoQueued;
-    let savePicture = tap('Enter', 'Space');
-    let moveForward = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown');
-    let moveRight = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
-    let moveUp = key('KeyE', 'KeyR') - key('KeyQ', 'KeyF');
-    let fast = key('ShiftLeft', 'ShiftRight') > 0;
+    let toggleMap = tap('map');
+    let togglePhoto = tap('photo') || this.photoQueued;
+    // Fixed keys (keyBindings.ts): Enter/Space save, Shift goes faster, Esc pauses.
+    let savePicture = this.pressed.has('Enter') || this.pressed.has('Space');
+    let moveForward = key('pitchForward') - key('pitchBack');
+    let moveRight = key('rollRight') - key('rollLeft');
+    let moveUp = key('rudderRight', 'throttleUp') - key('rudderLeft', 'throttleDown');
+    let fast = this.held.has('ShiftLeft') || this.held.has('ShiftRight');
     const act = {
-      cycleCamera: tap('KeyC'),
-      togglePause: tap('Escape', 'KeyP'),
-      reset: tap('Backspace'),
+      cycleCamera: tap('camera'),
+      togglePause: tap('pause') || this.pressed.has('Escape'),
+      reset: tap('reset'),
     };
     this.look.recenter = false;
     this.look.stickX = 0;

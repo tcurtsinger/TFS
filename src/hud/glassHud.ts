@@ -10,6 +10,7 @@
 import type { AircraftState, World } from '../core/contracts';
 import { FEET_PER_METER, KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { onSettingsChange, settings } from '../core/settings';
+import { firstKey, keys, onKeysChange } from '../input/keyBindings';
 
 /** Airspeed bands, knots: stall, top of the normal range, never-exceed. Display only. */
 const BANDS_KN = { vs0: 24, vno: 45, vne: 55 };
@@ -136,7 +137,7 @@ export class GlassHud {
         <circle data-ball cx="80" cy="20" r="9" fill="#fff"/>
       </svg>
 
-      <div class="g-cam"><span data-cam></span><kbd>C</kbd></div>
+      <div class="g-cam"><span data-cam></span><kbd data-cam-key></kbd></div>
 
       <div class="g-engine">
         <div class="g-cell">THR <div class="g-bar"><i data-thr-bar></i></div><b data-thr></b>%</div>
@@ -167,6 +168,14 @@ export class GlassHud {
     window.addEventListener('resize', fit);
     onSettingsChange(fit);
     fit();
+    // The camera key beside the camera's name follows the Keys tab.
+    const camKey = () => {
+      const k = this.el['cam-key'] as HTMLElement;
+      k.textContent = firstKey('camera');
+      k.style.display = keys.camera.length ? '' : 'none';
+    };
+    onKeysChange(camKey);
+    camKey();
   }
 
   update(s: AircraftState, x: HudExtras): void {

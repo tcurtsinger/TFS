@@ -13,6 +13,8 @@ export interface ActivityChoice {
   /** 'free', a tour id ('tour', 'tour-uplake') or 'landing:<marina id>'. */
   id: string;
   label: string;
+  /** One line on what it is, for the menu. */
+  about: string;
   /** Personal best, for the menu. */
   best?: string;
 }
@@ -38,11 +40,17 @@ export class Activities {
   /** What can be picked on the start and pause screens. */
   choices(): ActivityChoice[] {
     const list: ActivityChoice[] = [
-      { id: 'free', label: 'Free flight' },
-      ...TOURS.map((t) => ({ id: t.id, label: t.title, best: bestTourText(t.id) })),
+      { id: 'free', label: 'Free flight', about: 'Fly anywhere over the lake, from the main basin above Mansfield Dam. Land on the water any time.' },
+      ...TOURS.map((t) => ({ id: t.id, label: t.title, about: `Fly through the gates in order, against the clock: ${t.detail}`, best: bestTourText(t.id) })),
     ];
     for (const l of LANDMARKS) {
-      if (l.landingAt) list.push({ id: `landing:${l.id}`, label: `Land at ${l.name}`, best: bestLandingText(l.id) });
+      if (!l.landingAt) continue;
+      list.push({
+        id: `landing:${l.id}`,
+        label: `Land at ${l.name}`,
+        about: `A long final to the ring off ${l.name}, into the wind where the lake allows. Scored out of 100 on sink rate, distance from the mark and attitude.`,
+        best: bestLandingText(l.id),
+      });
     }
     return list;
   }

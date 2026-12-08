@@ -57,24 +57,28 @@ The world is baked once from real elevation into `public/terrain/` (committed), 
 no network. Rebake after changing `src/core/geo.ts` or the settings in `tools/bake-terrain/bake.mjs`:
 
 ```sh
-npm run bake:terrain                        # tiles are cached in tools/.cache
+npm run bake:terrain                        # downloads are cached in tools/.cache
 npm run bake:terrain -- --preview map.png   # also write a shaded map of the result
 ```
 
-- Detailed area: 16 m cells, ~20 × 18 km from Mansfield Dam (the origin) west past Pace Bend.
-- Surroundings: 64 m cells out to ~53 × 49 km, so the horizon is real hills. `world.bounds` is
-  this whole area.
-- Lake Travis (~644 ft, as in the data) and Lake Austin (~483 ft) each have their own level.
-  The dry bed of Lake Travis up to full pool (681 ft) is painted as bare bank.
+- Detailed area: 8 m cells from the USGS 3DEP 1 m lidar (flown March 2017,
+  `tools/bake-terrain/lidar.mjs`), ~20 × 18 km from Mansfield Dam (the origin) west past Pace Bend.
+  The game draws them within ~800 m of the camera and coarser beyond.
+- Surroundings: 64 m cells (AWS Terrain Tiles) out to ~53 × 49 km, so the horizon is real hills.
+  `world.bounds` is this whole area.
+- Lake Travis is full, at 681 ft (the lidar was flown with it at 681.5 ft). Lake Austin is at its
+  usual 492.8 ft. The bake fills each lake from the lidar's flat water, and the lake bed drops
+  from 0.6 m deep at the shore.
 - Mansfield Dam's concrete section is modeled (`src/world/damGeometry.ts`, traced from USGS aerial
-  photos): crest at 750 ft, road and parapets, spillway piers. The data smears it into a slope, so
-  the bake clears that slope away and `heightAt` includes the dam's top. Lake Travis meets its lake
-  side; Lake Austin starts at its foot.
+  photos): crest at 750 ft, road and parapets, spillway piers. The bake cuts the data's dam away
+  under it, and `heightAt` includes the dam's top. Lake Travis meets its lake side; Lake Austin
+  starts at its foot.
+- Starnes Island is under water with the lake full, as it really is (it shows below ~670 ft).
 
 ## Aerial photos
 The ground shows real aerial photos, in two sets. The game uses the first one it finds:
 
-- **Sharp photos** (`public/imagery-hd/`): USDA NAIP, flown 8–11 June 2022 at 0.6 m. At ~110 MB
+- **Sharp photos** (`public/imagery-hd/`): USDA NAIP, flown 8–11 June 2022 at 0.6 m. At ~130 MB
   they are too big for git, so they live in a GitHub release. `npm run fetch:imagery` downloads
   the one named in `tools/imagery-hd.json` and checks its SHA-256; the Pages workflow does the same.
   - 512 m squares at 0.5 m per pixel, wherever land is within 600 m of the water (where people
@@ -95,9 +99,9 @@ npm run bake:imagery   # the committed set
 Publishing a new sharp set: run `gh release create` as `bake:naip` prints, then commit
 `tools/imagery-hd.json`. The tag carries the pack's checksum, so every bake is its own release.
 
-- The NAIP photos show Lake Travis about 2.5 m over our 644 ft (the USGS ones about 7 m). Where
-  they show water over ground that is dry for us, the bed is painted in the color of the real
-  exposed bank, and under our water the photo gives way to a plain bed (`tools/bake-imagery/bed.mjs`).
+- The photos show Lake Travis lower than our full lake: the NAIP ones at ~652 ft, the USGS ones at
+  ~667 ft. Under our water their banks and water give way to a plain bed that darkens with depth
+  (`tools/bake-imagery/bed.mjs`).
 - The photos already hold the real sun's light and shade, so the ground shows them as they are,
   with only a touch of relief from the game's sun so the hills still read beside the trees.
 - The pause screen's **Ground** switch shows the painted colors instead. If the photos can't load,
@@ -146,12 +150,13 @@ About 56 boats are on the lakes (`src/world/boats.ts`).
 Each marina's docks are traced from the aerial photos (`src/world/marinaDocks.ts`, built in
 `src/world/docks.ts`): covered and open slips with boats in most of them (sailboats at Austin Yacht
 Club), walkways, gangways up the bank, and a windsock on the shore that swings and fills with the
-wind. The photos show the lake about 7 m higher than our 644 ft, so docks now over dry bed sit out on
-the water, as floating docks are moved when the lake drops. Decks are solid: the floats or a wingtip
+wind. They were traced with the lake at ~667 ft; with it full, the gangways run on up to the new
+shore. Decks are solid: the floats or a wingtip
 hitting one crash with its name, and every landing lane the challenges can pick keeps 30 m clear.
 
 ## Data
-Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
+Elevation: USGS 3DEP 1 m lidar DEM, TX Central B1 2017 (detailed area), via The National Map; AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM (surroundings). Public domain.
+Lake levels on the survey dates: Texas Water Development Board, Water Data for Texas.
 Aerial photos: USDA NAIP 2022, via USGS The National Map (sharp set); USDA, USGS The National Map: Orthoimagery (committed set and Mansfield Dam's line). Public domain.
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.
 Buildings (`public/buildings`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).

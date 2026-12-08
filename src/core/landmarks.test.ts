@@ -34,10 +34,16 @@ describe('landmarks', async () => {
     }
   });
 
-  it('puts the island and the parks and towns on land', () => {
-    for (const l of LANDMARKS.filter((m) => m.kind !== 'marina' && m.kind !== 'dam')) {
+  it('puts the parks and towns on land', () => {
+    for (const l of LANDMARKS.filter((m) => m.kind === 'park' || m.kind === 'town')) {
       expect(terrain.waterLevelAt(l.x, l.z), l.id).toBeNull();
     }
+  });
+
+  it('has Starnes Island under the full lake, as it is: it shows when the lake drops below ~670 ft', () => {
+    // The 2017 lidar, flown with the lake at 681.5 ft, has only water there.
+    const island = landmark('starnes-island');
+    expect(terrain.waterLevelAt(island.x, island.z)).not.toBeNull();
   });
 
   it('looks landmarks up by id', () => {

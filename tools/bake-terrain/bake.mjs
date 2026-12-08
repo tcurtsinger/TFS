@@ -3,13 +3,13 @@
  * Bake the Lake Travis terrain into public/terrain/ (run once; the output is committed).
  *
  *   npm run bake:terrain                     # download (cached), bake, write public/terrain/*
- *   npm run bake:terrain -- --core-zoom 14   # finer core (cell size follows the zoom)
  *   npm run bake:terrain -- --preview out.png
  *
- * Source: AWS Open Data Terrain Tiles (Mapzen/Tilezen "terrarium" PNG, no key), cached in
- * tools/.cache/terrarium. Two grids in world meters (see src/core/geo.ts):
- *   core: the flying area, fine cells (zoom 13 ~ 16 m);
- *   ring: low-detail hills around it (zoom 11 ~ 64 m) so the horizon is real terrain.
+ * Two grids in world meters (see src/core/geo.ts):
+ *   core: the flying area at 8 m, from the USGS 3DEP 1 m lidar of March 2017 (lidar.mjs, cached in
+ *     tools/.cache/3dep), with AWS Terrain Tiles at zoom 13 wherever the lidar has no data;
+ *   ring: low-detail hills around it from AWS Open Data Terrain Tiles (Mapzen/Tilezen "terrarium"
+ *     PNG, no key, zoom 11 ~ 64 m, cached in tools/.cache/terrarium), so the horizon is real terrain.
  * Each lake is flood-filled from a seed point into a water map, then its bottom is lowered
  * below the surface (the elevation data stores lakes as their flat surface).
  */
@@ -19,6 +19,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { worldToGeo, geoToWorld, ORIGIN } from '../../src/core/geo.ts';
 import { MANSFIELD_DAM, damOffset, damShape } from '../../src/world/damGeometry.ts';
+import { LIDAR_SOURCE, lidarHeights } from './lidar.mjs';
 import { decodePng, encodePngRgb } from './png.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -27,37 +28,46 @@ const OUT = path.join(ROOT, 'public/terrain');
 const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 
 const args = parseArgs(process.argv.slice(2));
-const coreZoom = Number(args['core-zoom'] ?? 13);
 const ringZoom = Number(args['ring-zoom'] ?? 11);
 
-/** Grid extents are multiples of 1024 m so terrain chunks line up across both grids. */
+/**
+ * Grid extents are multiples of 1024 m so terrain chunks line up across both grids. `lidar`: the
+ * 3DEP exports' meters per pixel (sampled bilinearly onto the cells), with terrarium at `zoom`
+ * where the lidar has none.
+ */
 const GRIDS = {
   // ~20 x 18 km: Mansfield Dam (x=0, z=0) west past Pace Bend; 98.067-97.854 W, 30.337-30.502 N.
-  core: { minX: -15_360, maxX: 5_120, minZ: -12_288, maxZ: 6_144, zoom: coreZoom, cell: cellFor(coreZoom) },
+  core: { minX: -15_360, maxX: 5_120, minZ: -12_288, maxZ: 6_144, zoom: 13, cell: 8, lidar: 4 },
   // The core plus ~14-16 km on every side.
   ring: { minX: -31_744, maxX: 21_504, minZ: -28_672, maxZ: 20_480, zoom: ringZoom, cell: cellFor(ringZoom) },
 };
 
 /**
- * Lakes, seeded at a point on their water. `below`/`above`: how far under/over the lake level a
- * cell may be and still join the fill. Lake Travis may not reach far below its level, or it would
- * spill over the (unresolved) Mansfield Dam into the Lake Austin valley 48 m lower; `above` is
- * wide enough for its narrow upstream arms, where the data blends water with the banks (to ~197 m).
- * Bottom: depth grows `slope` m per m from the shore, up to `maxDepth`.
+ * Lakes, seeded at a point on their water. Each grid's data holds the lake as a flat surface (its
+ * "data level", found at the seed); the fill takes connected cells from `below` under the lower of
+ * that and the lake's level up to the higher, plus `above` (lidar: LIDAR_ABOVE). Lake Travis may
+ * not reach far below, or it would spill over the dam into the Lake Austin valley 58 m lower;
+ * `above` is wide enough for the terrarium ring's narrow arms, where it blends water with banks.
+ * `level`: the surface the game draws (else the core's data level). Bottom: depth grows `slope` m
+ * per m from the shore, up to `maxDepth`.
  */
 const LAKES = [
-  // fullPool: the conservation pool, 681 ft. Dry ground between the lake and it is marked as bank.
-  // damFace: the data smears Mansfield Dam into ~200 m ground on its lake side; the lake reaches the
-  // modeled dam's face instead (see src/world/damGeometry.ts).
+  // Full pool, 681 ft (Travis's pick, 2026-12-08). The lidar has the lake flat at 207.96 m: flown
+  // 22 March 2017 at 681.48 ft (TWDB), so it is the full lake ~0.25 m off in datum. In the ring
+  // (terrarium, lake at 644 ft) the fill floods the banks up to it. fullPool: dry ground between a
+  // lower level and it would be marked as bank.
+  // damFace: the lake reaches the modeled dam's face, not the data's (see src/world/damGeometry.ts).
   {
-    id: 1, name: 'Lake Travis', seed: { lat: 30.42, lon: -97.95 }, below: 2, above: 1, slope: 0.15, maxDepth: 45,
-    fullPool: 207.57, damFace: true,
+    id: 1, name: 'Lake Travis', seed: { lat: 30.42, lon: -97.95 }, level: 207.57, below: 2, above: 1, slope: 0.15,
+    maxDepth: 45, fullPool: 207.57, damFace: true,
   },
   // `below` stays small: downstream of Tom Miller Dam the river and Austin itself are lower still.
   // Below the dam Lake Austin is a gorge narrower than a cell, smeared upward in the data, so a
   // channel is traced along the lowest path from the dam's foot down to the lake's flat surface.
   {
-    id: 2, name: 'Lake Austin', seed: { lat: 30.343, lon: -97.885 }, below: 3, above: 0.6, slope: 0.12, maxDepth: 12,
+    // Held at 492.8 ft: the lidar has most of it flat at 149.99 m, a stretch near the seed at 146.92 m
+    // (flown on another day, drawn down), which the fill takes in too.
+    id: 2, name: 'Lake Austin', seed: { lat: 30.343, lon: -97.885 }, level: 150, below: 3, above: 0.6, slope: 0.12, maxDepth: 12,
     channels: [{ damToe: 0.45 }], // from the foot of the dam's spillway, down the gorge
   },
 ];
@@ -72,6 +82,12 @@ const DAM_FACE_CLEARANCE = 3;
 
 /** Half-width of a traced channel, meters (2 cells of 16 m, 1 of 64 m: 80 to 190 m across). */
 const CHANNEL_HALF_WIDTH = 36;
+/**
+ * Lidar water is flat to the centimeter, but each arm at its own height: the lidar was flown over
+ * days while the lake fell ~0.5 ft (Lake Travis's arms at 207.96 to 208.23 m). A fill takes cells
+ * this far over the data level found at the seed.
+ */
+const LIDAR_ABOVE = 0.35;
 /** Ring cells are coarser and smeared, so its fills get looser bounds. */
 const RING_SLACK = { below: 1.5, above: 0.8 };
 /** How far above the lake level a ring cell next to the lake may be and still be widened into it. */
@@ -88,7 +104,7 @@ await main();
 async function main() {
   const meta = {
     version: 1,
-    source: 'AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium; USGS 3DEP/NED, SRTM and others)',
+    source: `core: ${LIDAR_SOURCE}; ring: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium; USGS 3DEP/NED, SRTM and others)`,
     origin: ORIGIN,
     heightScale: HEIGHT_SCALE,
     heightOffset: HEIGHT_OFFSET,
@@ -102,13 +118,20 @@ async function main() {
     const nz = (g.maxZ - g.minZ) / g.cell + 1;
     if (!Number.isInteger(nx) || !Number.isInteger(nz)) throw new Error(`${name}: extent not a multiple of cell ${g.cell}`);
     const grid = { ...g, nx, nz };
-    console.log(`${name}: ${nx} x ${nz} cells of ${g.cell} m from zoom ${g.zoom}`);
+    console.log(`${name}: ${nx} x ${nz} cells of ${g.cell} m from ${g.lidar ? `3DEP lidar at ${g.lidar} m, else ` : ''}zoom ${g.zoom}`);
     const sampler = await loadSampler(grid);
-    const h = new Float32Array(nx * nz);
-    for (let j = 0; j < nz; j++) {
-      for (let i = 0; i < nx; i++) {
-        const { lat, lon } = worldToGeo(grid.minX + i * grid.cell, grid.minZ + j * grid.cell);
-        h[j * nx + i] = sampler(lat, lon);
+    let h;
+    if (g.lidar) {
+      const lidar = await lidarHeights(grid, g.lidar, sampler);
+      h = lidar.h;
+      console.log(`  ${lidar.fell} of ${h.length} vertices outside the lidar (terrarium there)`);
+    } else {
+      h = new Float32Array(nx * nz);
+      for (let j = 0; j < nz; j++) {
+        for (let i = 0; i < nx; i++) {
+          const { lat, lon } = worldToGeo(grid.minX + i * grid.cell, grid.minZ + j * grid.cell);
+          h[j * nx + i] = sampler(lat, lon);
+        }
       }
     }
     baked[name] = { grid, h, water: new Uint8Array(nx * nz) };
@@ -123,23 +146,32 @@ async function main() {
     for (const name of ['core', 'ring']) {
       const { grid, h, water } = baked[name];
       const slack = name === 'ring' ? RING_SLACK : { below: 0, above: 0 };
-      const below = lake.below + slack.below, above = lake.above + slack.above;
-      const start = nearestMatching(grid, h, seedIndex(grid, lake.seed), (v) => v >= level - below && v <= level + above);
+      // A ring too coarse to hold a flat patch of the lake: take the lake's level.
+      let dataLevel = level;
+      try {
+        dataLevel = estimateLevel(grid, h, seedIndex(grid, lake.seed), level);
+      } catch (err) {
+        if (name === 'core') throw err;
+      }
+      const lo = Math.min(level, dataLevel) - lake.below - slack.below;
+      const hi = Math.max(level, dataLevel) + (grid.lidar ? LIDAR_ABOVE : lake.above + slack.above);
+      console.log(`  ${lake.name}: ${name} data has it at ${dataLevel.toFixed(2)} m; fill ${lo.toFixed(2)}..${hi.toFixed(2)} m`);
+      const start = nearestMatching(grid, h, seedIndex(grid, lake.seed), (v) => v >= lo && v <= hi);
       if (start < 0) {
         if (name === 'core') throw new Error(`${lake.name}: no core cell near the seed is at the lake level ${level.toFixed(2)}`);
         console.log(`  ${lake.name}: too narrow to find in the ${name} grid, left dry there`);
         continue;
       }
-      if (lake.damFace) clearDamFace(grid, h, water, level, 'lake side', level + above);
-      let n = floodFill(grid, h, water, start, lake.id, level - below, level + above);
+      if (lake.damFace) clearDamFace(grid, h, water, level, 'lake side', hi);
+      let n = floodFill(grid, h, water, start, lake.id, lo, hi);
       // Ring cells are wider than many arms of the lake, whose cells the data blends with the banks:
       // widen the lake by a cell into low neighbours so it stays one ribbon, not a row of beads.
       if (name === 'ring') n += dilate(grid, h, water, lake.id, level + RING_WIDEN);
       for (const from of lake.channels ?? []) n += traceChannel(grid, h, water, from, lake.id, level);
-      if (lake.fullPool) markBanks(grid, h, water, lake.id, level - below, lake.fullPool);
+      if (lake.fullPool > level + 0.01) markBanks(grid, h, water, lake.id, lo, lake.fullPool);
       carveBottom(grid, h, water, lake, level);
       // After the fill, so the lowered ground below the dam can't join this lake.
-      if (lake.damFace) clearDamFace(grid, h, water, level, 'downstream', level + above);
+      if (lake.damFace) clearDamFace(grid, h, water, level, 'downstream', hi);
       const km2 = (n * grid.cell * grid.cell) / 1e6;
       console.log(`  ${lake.name} @ ${level.toFixed(2)} m (${(level * 3.28084).toFixed(0)} ft): ${name} ${n} cells, ${km2.toFixed(1)} km²`);
     }
@@ -284,9 +316,18 @@ function nearestMatching(grid, h, start, ok) {
   return -1;
 }
 
-/** The lake's flat surface: median height of the connected flat patch around the seed. */
-function estimateLevel(grid, h, seed) {
+/**
+ * The lake's flat surface in a grid's data: median height of the connected flat patch around the
+ * seed (or the nearest cell within 15 m of `near`, when given and the seed itself isn't flat water).
+ */
+function estimateLevel(grid, h, seed, near) {
   const patch = new Uint8Array(h.length);
+  if (near !== undefined) {
+    // The data's lake may stand well below the level asked for (the ring's lake at 644 ft):
+    // start from the flattest nearby cell that is lower than the level plus a margin.
+    const start = nearestMatching(grid, h, seed, (v) => v <= near + 1 && v >= near - 15);
+    if (start >= 0) seed = start;
+  }
   const base = h[seed];
   floodFill(grid, h, patch, seed, 1, base - 0.5, base + 0.5);
   const values = [];

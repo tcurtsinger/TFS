@@ -12,10 +12,9 @@
  *   ring.jpg          the hills around it at 32 m per pixel
  *   imagery.json      where each image lies, and the credit
  *
- * The photos show Lake Travis about 7 m higher than our 644 ft (see LAKE_IN_PHOTO). Where the
- * photo shows water over ground that is dry at 644 ft, the bed is painted in the color of the real
- * exposed bank, with a darker wet band at the waterline. Under our water the photo is replaced by a
- * plain bed, pale in the shallows and dark in the deep.
+ * The photos show Lake Travis at ~667 ft (see LAKE_IN_PHOTO), under our full lake (681 ft): under
+ * our water the photo is replaced by a plain bed, pale in the shallows and dark in the deep (and
+ * where a photo's lake were higher than ours, its water over our dry ground would be painted as bank).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +23,7 @@ import { photoSampler } from './tiles.mjs';
 import { GRIDS } from './grids.mjs';
 import { readTerrain } from './terrain.mjs';
 import { crop, progress, render as renderPhoto, shrink, writeJpeg } from './image.mjs';
+import { LAKE_IN_PHOTO } from './bed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'public/imagery');
@@ -78,7 +78,7 @@ async function main() {
     version: 1,
     source: 'USGS The National Map: Orthoimagery (USGSImageryOnly; USDA NAIP and USGS), public domain',
     credit: 'Aerial photos: USDA, USGS The National Map: Orthoimagery',
-    note: `Lake Travis's bed between ${travis.level} m and the photo's water is painted (the photo's lake is higher).`,
+    note: `The bed under our water (${travis.level} m) is painted; the photo's own lake stands at ~${LAKE_IN_PHOTO.all}-${LAKE_IN_PHOTO.none} m.`,
     core: {
       ...rect(core),
       overview: { file: 'core/overview.jpg', width: ow, height: oh },
@@ -90,7 +90,7 @@ async function main() {
   console.log('wrote public/imagery/imagery.json');
 }
 
-/** The photo over a rect with the dry bed painted (the photos' lake stands LAKE_IN_PHOTO over ours). */
+/** The photo over a rect with the bed painted (the photos' own lake: LAKE_IN_PHOTO). */
 function render(rect, m, w, h, sample, grid, lake) {
   const { img, painted, missing } = renderPhoto(rect, m, w, h, sample, grid, lake);
   console.log(`  painted the dry bed on ${(painted * 100).toFixed(1)}% of pixels${missing ? `, ${missing} px without photo` : ''}`);

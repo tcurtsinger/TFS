@@ -17,6 +17,8 @@ export interface Settings {
   vario: boolean;
   /** Cameras shake with stall buffet and water chop, and bob with g-load. */
   cameraShake: boolean;
+  /** Ground look: aerial photos, or the painted colors (lighter on old graphics cards). */
+  ground: 'photos' | 'painted';
 }
 
 const KEY = 'tfs.settings.v1';
@@ -32,6 +34,7 @@ const DEFAULTS: Settings = {
   thermals: true,
   vario: false,
   cameraShake: true,
+  ground: 'photos',
 };
 
 function load(): Settings {
@@ -57,6 +60,7 @@ function sanitize(s: Settings): Settings {
     thermals: s.thermals !== false,
     vario: s.vario === true,
     cameraShake: s.cameraShake !== false,
+    ground: s.ground === 'painted' ? 'painted' : 'photos',
   };
 }
 

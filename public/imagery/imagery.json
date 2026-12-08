@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "source": "USGS The National Map: Orthoimagery (USGSImageryOnly; USDA NAIP and USGS), public domain",
+  "credit": "Aerial photos: USDA, USGS The National Map: Orthoimagery",
+  "note": "Lake Travis's bed between 196.23 m and the photo's water is painted (the photo's lake is higher).",
+  "core": {
+    "minX": -15360,
+    "minZ": -12288,
+    "maxX": 5120,
+    "maxZ": 6144,
+    "overview": {
+      "file": "core/overview.jpg",
+      "width": 2560,
+      "height": 2304
+    },
+    "tiles": {
+      "size": 1024,
+      "px": 256,
+      "nx": 20,
+      "nz": 18,
+      "file": "core/{i}_{j}.jpg"
+    }
+  },
+  "ring": {
+    "minX": -31744,
+    "minZ": -28672,
+    "maxX": 21504,
+    "maxZ": 20480,
+    "file": "ring.jpg",
+    "width": 1664,
+    "height": 1536
+  }
+}

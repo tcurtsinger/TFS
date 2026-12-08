@@ -1,14 +1,44 @@
 /**
- * Ground material: Lambert with the painted vertex colors, plus fine brightness noise (bushes,
- * rocks, tree crowns) that the 16 m vertex colors cannot carry. The noise fades out with distance,
- * where it would only shimmer.
+ * Ground material: Lambert with either the aerial photos (see photos.ts) or the painted vertex
+ * colors, plus fine brightness noise (bushes, rocks, tree crowns) below what either can carry. The
+ * noise fades out with distance, where it would only shimmer.
  */
-import { MeshLambertMaterial } from 'three';
+import { MeshLambertMaterial, Vector2, Vector4 } from 'three';
+import type { GroundPhotos } from './photos';
 
-export function terrainMaterial(): MeshLambertMaterial {
+/**
+ * The photos' brightness under our lights. They already hold the sun's shading, and Lambert
+ * shades them again, so they come out darker than the painted colors without a lift.
+ */
+const PHOTO_GAIN = 1.35;
+
+export interface TerrainMaterial {
+  material: MeshLambertMaterial;
+  /** Show the photos (if any) or the painted colors. */
+  setPhotos(on: boolean): void;
+}
+
+export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.name = 'terrain';
+  const m = photos?.meta;
+  const uniforms = {
+    usePhotos: { value: photos ? 1 : 0 },
+    photoGain: { value: PHOTO_GAIN },
+    photoOverview: { value: photos?.overview ?? null },
+    photoRing: { value: photos?.ring ?? null },
+    photoTiles: { value: photos?.tiles ?? null },
+    photoIndex: { value: photos?.index ?? null },
+    // minX, minZ, width, depth (meters) of the detailed area and of the ring.
+    photoCore: { value: m ? new Vector4(m.core.minX, m.core.minZ, m.core.maxX - m.core.minX, m.core.maxZ - m.core.minZ) : new Vector4() },
+    photoRingRect: { value: m ? new Vector4(m.ring.minX, m.ring.minZ, m.ring.maxX - m.ring.minX, m.ring.maxZ - m.ring.minZ) : new Vector4() },
+    // Detail tile size (m) and how many there are across.
+    photoTileSize: { value: m?.core.tiles.size ?? 1 },
+    photoTileCount: { value: m ? new Vector2(m.core.tiles.nx, m.core.tiles.nz) : new Vector2(1, 1) },
+  };
+
   material.onBeforeCompile = (shader) => {
+    if (photos) Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainPos;')
       .replace(
@@ -32,20 +62,63 @@ export function terrainMaterial(): MeshLambertMaterial {
             mix(terrainHash(i), terrainHash(mod(i + vec2(1.0, 0.0), 1024.0)), u.x),
             mix(terrainHash(mod(i + vec2(0.0, 1.0), 1024.0)), terrainHash(mod(i + vec2(1.0, 1.0), 1024.0)), u.x),
             u.y);
-        }`,
+        }
+        #ifdef GROUND_PHOTOS
+        uniform float usePhotos;
+        uniform float photoGain;
+        uniform sampler2D photoOverview;
+        uniform sampler2D photoRing;
+        uniform highp sampler2DArray photoTiles;
+        uniform sampler2D photoIndex;
+        uniform vec4 photoCore;
+        uniform vec4 photoRingRect;
+        uniform float photoTileSize;
+        uniform vec2 photoTileCount;
+
+        /** The photo at a ground position: detail tile if loaded, else the overview, else the ring. */
+        vec3 groundPhoto(vec2 p) {
+          // Gradients first, outside any branch, so mip levels stay right across tile edges.
+          vec2 dpx = dFdx(p), dpy = dFdy(p);
+          vec2 cu = (p - photoCore.xy) / photoCore.zw;
+          if (all(greaterThanEqual(cu, vec2(0.0))) && all(lessThanEqual(cu, vec2(1.0)))) {
+            vec2 t = (p - photoCore.xy) / photoTileSize;
+            ivec2 ti = clamp(ivec2(floor(t)), ivec2(0), ivec2(photoTileCount) - 1);
+            float slot = floor(texelFetch(photoIndex, ti, 0).r * 255.0 + 0.5);
+            if (slot > 0.5) {
+              return textureGrad(photoTiles, vec3(t - vec2(ti), slot - 1.0), dpx / photoTileSize, dpy / photoTileSize).rgb;
+            }
+            return textureGrad(photoOverview, cu, dpx / photoCore.zw, dpy / photoCore.zw).rgb;
+          }
+          vec2 ru = (p - photoRingRect.xy) / photoRingRect.zw;
+          return textureGrad(photoRing, ru, dpx / photoRingRect.zw, dpy / photoRingRect.zw).rgb;
+        }
+        #endif`,
       )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+        float detailStrength = 1.0;
+        #ifdef GROUND_PHOTOS
+        if (usePhotos > 0.5) {
+          diffuseColor.rgb = groundPhoto(vTerrainPos.xz) * photoGain;
+          detailStrength = 0.5; // the photo has its own texture down to 4 m
+        }
+        #endif
         {
           vec2 p = vTerrainPos.xz;
           float d = terrainNoise(p / 5.0) * 0.45 + terrainNoise(p / 17.0) * 0.35 + terrainNoise(p / 61.0) * 0.2;
           float fade = smoothstep(600.0, 2500.0, distance(vTerrainPos, cameraPosition));
-          diffuseColor.rgb *= mix(0.72 + 0.56 * d, 1.0, fade);
+          diffuseColor.rgb *= mix(1.0 + (0.56 * d - 0.28) * detailStrength, 1.0, fade);
         }`,
       );
+    if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
   };
   // Same program for every terrain chunk; tell three.js the shader differs from plain Lambert.
-  material.customProgramCacheKey = () => 'terrain-detail-v1';
-  return material;
+  material.customProgramCacheKey = () => (photos ? 'terrain-photos-v1' : 'terrain-detail-v1');
+  return {
+    material,
+    setPhotos(on: boolean) {
+      uniforms.usePhotos.value = photos && on ? 1 : 0;
+    },
+  };
 }

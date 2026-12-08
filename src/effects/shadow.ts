@@ -52,23 +52,24 @@ export const LAYERS: readonly Layer[] = [
     shapes: [
       { rect: [-5, 5, -0.75, 0.75] }, // wing
       { rect: [-1.4, 1.4, 3.675, 4.575] }, // stabilizer and elevator
-      { line: [0, 3.7, 0, 4.65], r: 0.05 }, // fin and rudder, edge on
-      { line: [0, 0.2, 0, 4.2], r: 0.06 }, // tail boom
-      { line: [0, -1.9, 0, 0.6], r: 0.06 }, // keel
-      { rect: [-0.225, 0.225, 0.05, 0.65] }, // engine
-      { line: [-0.75, 0.75, 0.75, 0.75], r: 0.06 }, // propeller, edge on
+      { line: [0, 3.55, 0, 4.65], r: 0.05 }, // fin and rudder, edge on
+      { line: [0, 0.4, 0, 4.15], r: 0.04 }, // tail boom
+      { line: [0, -1.9, 0, 0.4], r: 0.04 }, // keel
+      { rect: [-0.12, 0.3, 0.36, 0.8] }, // engine and air filter
+      { line: [-0.75, 0.84, 0.75, 0.84], r: 0.06 }, // propeller, edge on
       { rect: [-0.25, 0.25, -1.1, -0.5] }, // seat and pilot
-      { line: [0, -1.65, 0, -1.4], r: 0.3 }, // windscreen
+      { rect: [-0.22, 0.22, -1.8, -1.1] }, // the pilot's legs
+      { line: [0, -1.6, 0, -1.45], r: 0.3 }, // instrument pod and windscreen
     ],
   },
   {
     // The floats, at their centre line.
     y: -1.1, minX: -1.4, maxX: 1.4, minZ: -2.2, maxZ: 2.1,
     shapes: [
-      { line: [-1, -1.7, -1, 1.6], r: 0.22 },
-      { line: [1, -1.7, 1, 1.6], r: 0.22 },
+      { line: [-1, -1.73, -1, 1.53], r: 0.22 },
+      { line: [1, -1.73, 1, 1.53], r: 0.22 },
       { line: [-1, -1.0, 1, -1.0], r: 0.04 }, // spreader bars
-      { line: [-1, 0.5, 1, 0.5], r: 0.04 },
+      { line: [-1, 0.45, 1, 0.45], r: 0.04 },
     ],
   },
 ];

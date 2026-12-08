@@ -34,6 +34,8 @@ const world = await LakeTravisWorld.load(scene, renderer, { preloadAt: START, on
   throw err;
 });
 const aircraft = new FloatUltralight(world);
+// The metal, floats and windscreen reflect the same sky as the lake.
+aircraft.model.setEnvironment(world.envMap);
 scene.add(aircraft.object3d);
 // Its shadow on the water and ground, cast along the sun (judging the last few feet of a landing).
 const shadow = new AircraftShadow(world.sunDirection);
@@ -130,6 +132,8 @@ startLoop({
   render(alpha, dt) {
     const frozen = paused || photo;
     ctx.aircraft.interpolate(frozen ? 1 : alpha);
+    // The gauges on the instrument pod: redrawn often when seen from the cockpit.
+    aircraft.model.updateInstruments(dt, aircraft.state, settings.speedUnits, ctx.cameraRig.mode === 'cockpit');
     shadow.update(ctx.aircraft.object3d, ctx.world);
     activities.update(dt, frozen);
     ctx.cameraRig.update(dt, ctx.aircraft, frozen);

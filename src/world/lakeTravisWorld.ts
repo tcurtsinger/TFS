@@ -6,7 +6,7 @@
  */
 import {
   BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshLambertMaterial, Vector3,
-  type PerspectiveCamera, type Scene, type WebGLRenderer,
+  type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer,
 } from 'three';
 import type { Weather, World } from '../core/contracts';
 import { loadTerrain, type LakeMeta, type Terrain, type TerrainGrid } from './terrainData';
@@ -156,6 +156,11 @@ export class LakeTravisWorld implements World {
   /** Unit vector toward the sun (world space), for shadows. */
   get sunDirection(): Vector3 {
     return this.sky.sunDirection;
+  }
+
+  /** The sky as an environment map, for reflections (the lake, the aircraft's metal). */
+  get envMap(): Texture {
+    return this.sky.envMap;
   }
 
   /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */

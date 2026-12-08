@@ -4,21 +4,21 @@
   --num-font: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 .menu {
-  position: absolute; inset: 0; display: none; place-items: center; overflow: auto; padding: 24px;
+  position: absolute; inset: 0; display: none; place-items: center; overflow: auto; padding: 16px;
   background: radial-gradient(ellipse at center, rgba(8, 15, 25, 0.45), rgba(8, 15, 25, 0.78));
   backdrop-filter: blur(5px) saturate(0.8); -webkit-backdrop-filter: blur(5px) saturate(0.8);
   color: #e5edf5; pointer-events: auto; font-family: var(--ui-font);
 }
 .menu.on { display: grid; }
 .menu-card {
-  width: min(900px, 100%); padding: 34px 40px 28px; border-radius: 18px;
+  width: min(900px, 100%); padding: 30px 40px 24px; border-radius: 18px;
   background: rgba(15, 22, 32, 0.82); border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 .menu .eyebrow { font: 600 13px/1 var(--ui-font); letter-spacing: 0.18em; color: #7dd3fc; text-transform: uppercase; }
 .menu h1 { margin: 10px 0 6px; font: 700 40px/1.1 var(--ui-font); color: #fff; }
 .menu .lede { margin: 0 0 22px; font-size: 17px; color: #b6c4d3; }
-.menu .actions { display: flex; gap: 12px; margin-bottom: 26px; }
+.menu .actions { display: flex; gap: 12px; margin-bottom: 22px; }
 .menu .btn {
   font: 600 17px/1 var(--ui-font); padding: 14px 26px; border-radius: 10px; cursor: pointer;
   border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.06); color: #e5edf5;
@@ -30,7 +30,7 @@
 @media (max-width: 760px) { .menu .cols { grid-template-columns: 1fr; } }
 .menu h2 { margin: 0 0 10px; font: 600 13px/1 var(--ui-font); letter-spacing: 0.14em; text-transform: uppercase; color: #94a3b8; }
 .menu .keys { width: 100%; border-collapse: collapse; font-size: 15px; }
-.menu .keys td { padding: 5px 0; vertical-align: middle; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.menu .keys td { padding: 3px 0; vertical-align: middle; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 .menu .keys td:first-child { color: #94a3b8; width: 30%; }
 .menu kbd {
   display: inline-block; min-width: 26px; padding: 3px 7px; margin-right: 3px; text-align: center;
@@ -40,7 +40,7 @@
 }
 .menu .note { color: #8696a8; font-size: 13px; margin-left: 4px; }
 .menu .settings {
-  display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; margin-top: 22px; padding-top: 18px;
+  display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; margin-top: 18px; padding-top: 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 15px; color: #94a3b8;
 }
 .menu .seg { display: inline-flex; margin-left: 8px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; overflow: hidden; }
@@ -64,6 +64,7 @@
 .ghud text.g-warn { fill: #f43f5e; }
 .ghud .g-lbl { font-size: 15px; fill: rgba(255, 255, 255, 0.7); letter-spacing: 0.08em; }
 .ghud .g-low { fill: #67e8f9; }
+.ghud .g-wind { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .ghud .g-cam {
   position: absolute; right: 36px; top: 30px; font: 600 14px/1 var(--ui-font); letter-spacing: 0.12em;
   color: rgba(255, 255, 255, 0.7); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 6px rgba(0, 0, 0, 0.25);
@@ -175,3 +176,11 @@
 }
 .act-results .btn.primary { background: #fbbf24; border-color: #fbbf24; color: #1a1406; }
 .act-results .btn:hover { filter: brightness(1.1); }
+
+/* Weather on the pause screen: wind, turbulence, thermals, variometer. */
+.menu .settings.wx { margin: 0 0 26px; padding-top: 0; border-top: 0; gap: 12px 26px; }
+.menu .wx-range { display: inline-flex; align-items: center; gap: 8px; }
+.menu .wx-range input[type="range"] { width: 120px; accent-color: #fbbf24; }
+.menu .wx-range b { font: 600 14px/1 var(--num-font); color: #e5edf5; min-width: 7ch; }
+.menu .wx-dial circle { fill: rgba(255, 255, 255, 0.06); stroke: rgba(255, 255, 255, 0.25); }
+.menu .wx-dial path { fill: none; stroke: #7dd3fc; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

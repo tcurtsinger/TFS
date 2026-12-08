@@ -46,6 +46,8 @@ export interface HudExtras {
   cameraMode: string;
   /** Pitch trim, −1..1 of stick travel (+ = nose up). */
   trim: number;
+  /** Steady surface wind: compass direction it blows from (rad) and speed (m/s). */
+  wind?: { from: number; speed: number };
 }
 
 export class GlassHud {
@@ -80,6 +82,11 @@ export class GlassHud {
         <path class="g-box" data-spd-box d="M-14 ${TAPE_C - 24} H${SPD_W - 4} L${SPD_W + 10} ${TAPE_C} L${SPD_W - 4} ${TAPE_C + 24} H-14 Z"/>
         <text data-spd-num x="${SPD_W - 8}" y="${TAPE_C + 11}" font-size="32" font-weight="700" text-anchor="end"></text>
         <text class="g-lbl" data-spd-unit x="${SPD_W / 2}" y="-12" text-anchor="middle"></text>
+        <g transform="translate(-6 ${TAPE_H + 24})">
+          <circle class="g-bg" r="14"/>
+          <path class="g-wind" data-wind-arrow d="M0 -9 V8 M-5 2.5 L0 8.5 L5 2.5"/>
+          <text x="24" y="6" font-size="18"><tspan class="g-lbl" style="font-size:14px">WIND </tspan><tspan data-wind></tspan></text>
+        </g>
       </svg>
 
       <svg class="g-svg" style="left:1230px; top:260px" width="130" height="${TAPE_H}">
@@ -193,6 +200,16 @@ export class GlassHud {
     const hdg = ((s.heading * 180) / Math.PI + 360) % 360;
     this.move('hdg-scale', HDG_W / 2 - hdg * HDG_PX, 0);
     this.setText('hdg-num', `${pad3(hdg)}°`);
+
+    // ---- wind: the arrow shows where it blows, nose up (pointing down = headwind) ----
+    const wind = x.wind;
+    const windSpd = wind ? Math.round(wind.speed * (mph ? MPH_PER_MPS : KNOTS_PER_MPS)) : 0;
+    this.setText('wind', windSpd > 0 ? `${windSpd} ${mph ? 'MPH' : 'KT'}` : 'CALM');
+    this.attr('wind-arrow', 'visibility', windSpd > 0 ? 'visible' : 'hidden');
+    if (wind && windSpd > 0) {
+      const rel = (((wind.from - s.heading) * 180) / Math.PI + 360) % 360;
+      this.attr('wind-arrow', 'transform', `rotate(${Math.round(rel)})`);
+    }
 
     // ---- slip ball: sits on the side to step on (β+ = air from the right → ball right) ----
     this.slip += (s.sideslip - this.slip) * 0.2;

@@ -43,7 +43,7 @@ const ctx: GameContext = {
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),
-  hud: new GameHud(hudRoot, input, world, aircraft, activities),
+  hud: new GameHud(hudRoot, input, world, aircraft, activities, weather),
 };
 // Dev builds only: reach the game from the browser console (window.tfs) to inspect or debug.
 if (import.meta.env.DEV) Object.assign(window, { tfs: { ...ctx, renderer } });

@@ -76,6 +76,8 @@ npm run bake:imagery   # photo tiles are cached in tools/.cache/usgs
 - The photos show Lake Travis about 7 m higher than our 644 ft. Where they show water over ground
   that is dry at 644 ft, the bed is painted in the color of the real exposed bank
   (`tools/bake-imagery/bed.mjs`).
+- The photos already hold the real sun's light and shade, so the ground shows them as they are,
+  with only a touch of relief from the game's sun so the hills still read beside the trees.
 - The pause screen's **Ground** switch shows the painted colors instead. If the photos can't load,
   the ground is painted.
 

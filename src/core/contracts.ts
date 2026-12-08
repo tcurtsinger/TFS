@@ -22,6 +22,11 @@ export interface World {
    * for natural ground and water. Optional; used to say what the aircraft hit.
    */
   structureAt?(x: number, z: number): string | null;
+  /**
+   * The name of a structure a point in the air is inside (e.g. "the RM 620 bridge": a deck you can
+   * fly under), or null. Optional; checked at the same points as `heightAt`.
+   */
+  obstacleAt?(x: number, y: number, z: number): string | null;
   /** Called once per rendered frame (water animation, terrain LOD around the camera). */
   update(dt: number, camera: PerspectiveCamera): void;
 }

@@ -417,6 +417,8 @@ export class FloatUltralight implements Aircraft {
         return this.crash(world, `The ${sp.name} hit ${built ?? 'the ground'}`);
       }
       if (water !== null && _pWorld.y < water) return this.crash(world, `The ${sp.name} hit the water`);
+      const obstacle = world.obstacleAt?.(_pWorld.x, _pWorld.y, _pWorld.z);
+      if (obstacle) return this.crash(world, `The ${sp.name} hit ${obstacle}`);
     }
 
     let anyContact = false;
@@ -425,6 +427,8 @@ export class FloatUltralight implements Aircraft {
       _rWorld.copy(c.body).applyQuaternion(s.quaternion);
       _pWorld.copy(_rWorld).add(s.position);
       _vPoint.crossVectors(_omegaWorld, _rWorld).add(s.velocity);
+      const obstacle = world.obstacleAt?.(_pWorld.x, _pWorld.y, _pWorld.z);
+      if (obstacle) return this.crash(world, `The floats hit ${obstacle}`);
       const water = world.waterLevelAt(_pWorld.x, _pWorld.z);
       const ground = world.heightAt(_pWorld.x, _pWorld.z);
       _tmp.set(0, 0, 0);

@@ -8,6 +8,7 @@
  * No three.js in here.
  */
 import type { World } from '../core/contracts';
+import type { Bridges } from './bridgeLayout';
 import { RoadClass, RoadFlag, decodeRoads, painted, shoulderOf, type Road } from './roadData';
 
 /** Grid cell, m: small, so most ground pixels find no road in theirs and skip the search. */
@@ -24,7 +25,15 @@ export const Markings = {
   TwoWay: 1,
   /** One-way: white edge lines and white dashed lane lines. */
   OneWay: 2,
+  /** Not a road: the ground under a bridge deck, shaded (bridgeLayout.ts). */
+  Shade: 3,
 } as const;
+
+/** A strip of ground to shade under a bridge deck: its centreline (x, z pairs) and half width, m. */
+export interface ShadeStrip {
+  points: ArrayLike<number>;
+  halfWidth: number;
+}
 
 export interface RoadRect {
   minX: number;
@@ -49,22 +58,22 @@ export class RoadNetwork {
   /** The area the grid covers (the detailed area). */
   readonly rect: RoadRect;
 
-  constructor(roads: readonly Road[], rect: RoadRect) {
+  constructor(roads: readonly Road[], rect: RoadRect, shade: readonly ShadeStrip[] = []) {
     this.rect = rect;
     const segs: number[] = [];
     let id = 0;
-    for (const r of roads) {
-      if (!painted(r)) continue;
-      const code = codeOf(r) + 128 * id++;
+    const add = (points: ArrayLike<number>, half: number, travel: number, code: number) => {
       let along = 0;
-      for (let k = 0; k + 1 < r.points.length / 2; k++) {
-        const ax = r.points[2 * k], az = r.points[2 * k + 1], bx = r.points[2 * k + 2], bz = r.points[2 * k + 3];
+      for (let k = 0; k + 1 < points.length / 2; k++) {
+        const ax = points[2 * k], az = points[2 * k + 1], bx = points[2 * k + 2], bz = points[2 * k + 3];
         const len = Math.hypot(bx - ax, bz - az);
         if (len < 0.01) continue;
-        segs.push(ax, az, bx, bz, r.width / 2, travelWidth(r) / 2, along, code);
+        segs.push(ax, az, bx, bz, half, travel, along, code);
         along += len;
       }
-    }
+    };
+    for (const r of roads) if (painted(r)) add(r.points, r.width / 2, travelWidth(r) / 2, codeOf(r) + 128 * id++);
+    for (const strip of shade) add(strip.points, strip.halfWidth, 0, 16 * Markings.Shade + 128 * id++);
     this.segments = Float32Array.from(segs);
     this.count = segs.length / SEG_STRIDE;
 
@@ -104,7 +113,7 @@ export class RoadNetwork {
 
   /**
    * How far (x, z) is outside the nearest painted road's edge, m (negative on it); Infinity with no
-   * road within REACH of the edge.
+   * road within REACH of the edge. (The shade under bridges isn't a road.)
    */
   clearance(x: number, z: number): number {
     const i = Math.floor((x - this.rect.minX) / ROAD_CELL), j = Math.floor((z - this.rect.minZ) / ROAD_CELL);
@@ -113,6 +122,7 @@ export class RoadNetwork {
     let best = Infinity;
     for (let m = 0; m < this.cellCount[k]; m++) {
       const o = this.list[start + m] * SEG_STRIDE;
+      if (Math.floor(s[o + 7] / 16) % 4 === Markings.Shade) continue;
       const d = segmentDistance(x, z, s[o], s[o + 1], s[o + 2], s[o + 3]) - s[o + 4];
       if (d < best) best = d;
     }
@@ -127,14 +137,17 @@ type TreeGround = Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>;
 
 /**
  * The ground as the trees see it: the world, with painted roads (and TREE_ROAD_GAP past their
- * edges) taken as built on, so no tree stands there. Roads the ground doesn't paint keep their trees:
- * their lines may be metres off the photo's road.
+ * edges) taken as built on, so no tree stands there, and under (or beside) a low bridge deck. Roads
+ * the ground doesn't paint keep their trees: their lines may be metres off the photo's road.
  */
-export function treesKeepOffRoads(world: TreeGround, roads: RoadNetwork): TreeGround {
+export function treesKeepOffRoads(world: TreeGround, roads: RoadNetwork, bridges?: Pick<Bridges, 'lowDeckAt'>): TreeGround {
   return {
     heightAt: (x, z) => world.heightAt(x, z),
     waterLevelAt: (x, z) => world.waterLevelAt(x, z),
-    structureAt: (x, z) => world.structureAt?.(x, z) ?? (roads.clearance(x, z) < TREE_ROAD_GAP ? 'road' : null),
+    structureAt: (x, z) =>
+      world.structureAt?.(x, z) ??
+      (roads.clearance(x, z) < TREE_ROAD_GAP ? 'road' : null) ??
+      (bridges?.lowDeckAt(x, z, world.heightAt(x, z)) ? 'bridge' : null),
   };
 }
 
@@ -143,6 +156,11 @@ export async function loadRoads(baseUrl: string): Promise<Road[]> {
   const res = await fetch(`${baseUrl}roads.bin`);
   if (!res.ok) throw new Error(`roads: HTTP ${res.status}`);
   return decodeRoads(new Uint8Array(await res.arrayBuffer()));
+}
+
+/** A road's markings for the shader (`roadMarkings`): its code (lanes, markings) and travel half width, m. */
+export function markingsOf(r: Road): { code: number; travelHalf: number } {
+  return { code: codeOf(r), travelHalf: travelWidth(r) / 2 };
 }
 
 /** Width of the travel lanes, m: the paved width less the class's shoulders (at least 2.5 m a lane). */

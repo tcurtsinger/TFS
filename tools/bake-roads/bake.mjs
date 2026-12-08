@@ -64,7 +64,9 @@ for (const el of osm.elements) {
     el.nodes.reverse();
   }
   const key = [cls, lanes, width.toFixed(1), flags, paved, el.tags.name ?? '', el.tags.ref ?? ''].join('|');
-  ways.push({ cls, lanes, width, flags, paved, key, nodes: el.nodes, pts });
+  // Bridges keep their road's name for crash messages ("The floats hit the RM 620 bridge").
+  const name = flags & RoadFlag.Bridge ? (el.tags.ref ?? el.tags.name ?? '').split(';')[0].trim() : '';
+  ways.push({ cls, lanes, width, flags, paved, key, nodes: el.nodes, pts, name });
 }
 
 // 2. Join ways of one road end to end where exactly one continues it.
@@ -191,7 +193,7 @@ for (const r of roads) {
 
 // 5. Write.
 const out = roads.map((r) => ({
-  cls: r.cls, flags: r.flags, lanes: r.lanes, width: r.width,
+  cls: r.cls, flags: r.flags, lanes: r.lanes, width: r.width, name: r.name,
   points: Float32Array.from(r.pts.flatMap((p) => [p.x, p.z])),
 }));
 const bytes = encodeRoads(out, core.minX, core.minZ);

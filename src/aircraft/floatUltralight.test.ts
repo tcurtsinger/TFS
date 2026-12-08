@@ -241,6 +241,67 @@ describe('FloatUltralight on the water', () => {
   });
 });
 
+describe('FloatUltralight and a bridge (obstacleAt)', () => {
+  /**
+   * One deck on piers over the lake, running north-south at x = 300: 20 m wide, its underside at
+   * 225 m and top at 227 m (29 m over the water), on piers 2 m square at z = -30 and 30.
+   */
+  class BridgeWorld extends TestWorld {
+    obstacleAt(x: number, y: number, z: number): string | null {
+      if (Math.abs(x - 300) > 10 || Math.abs(z) > 200) return null;
+      const deck = y >= 225 && y <= 227;
+      const pier = y < 225 && Math.abs(x - 300) < 1 && Math.abs(Math.abs(z) - 30) < 1;
+      return deck || pier ? 'the Test bridge' : null;
+    }
+  }
+  /** Flying east at 20 m/s toward the bridge from x. */
+  const east = (w: World, a: FloatUltralight, x: number, z: number, altitude: number) => {
+    a.placeAt(w, x, z, Math.PI / 2, altitude);
+    a.state.velocity.set(20, 0, 0);
+  };
+
+  it('flies under the deck between the piers', () => {
+    const w = new BridgeWorld();
+    const a = new FloatUltralight(w);
+    east(w, a, 100, 0, 210);
+    fly(a, w, 15, controls({ throttle: 0.7 }));
+    expect(a.state.crashed).toBe(false);
+    expect(a.state.position.x).toBeGreaterThan(330);
+  });
+
+  it('taxis under it on the water', () => {
+    const w = new BridgeWorld();
+    const a = new FloatUltralight(w);
+    a.placeAt(w, 270, 0, Math.PI / 2);
+    fly(a, w, 30, controls({ throttle: 0.4 }));
+    expect(a.state.crashed).toBe(false);
+    expect(a.state.position.x).toBeGreaterThan(320);
+  });
+
+  it('crashes into the deck, naming the bridge', () => {
+    const w = new BridgeWorld();
+    const a = new FloatUltralight(w);
+    east(w, a, 250, 0, 226);
+    fly(a, w, 15, controls({ throttle: 0.7 }));
+    expect(a.state.crashed).toBe(true);
+    expect(a.state.crashReason).toMatch(/^The .+ hit the Test bridge$/);
+    expect(a.state.position.x).toBeLessThan(300);
+  });
+
+  it('crashes into a pier, in the air and on the floats', () => {
+    const w = new BridgeWorld();
+    const a = new FloatUltralight(w);
+    east(w, a, 100, 30, 210);
+    fly(a, w, 15, controls({ throttle: 0.7 }));
+    expect(a.state.crashed).toBe(true);
+    expect(a.state.crashReason).toMatch(/^The .+ hit the Test bridge$/);
+    a.placeAt(w, 270, 30, Math.PI / 2);
+    fly(a, w, 30, controls({ throttle: 0.4 }));
+    expect(a.state.crashed).toBe(true);
+    expect(a.state.crashReason).toMatch(/^The .+ hit the Test bridge$/);
+  });
+});
+
 describe('FloatUltralight events', () => {
   it('reports liftoff on the takeoff run', () => {
     const { w, a } = setup();

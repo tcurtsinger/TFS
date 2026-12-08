@@ -42,6 +42,14 @@ export class FlightAudio {
     window.addEventListener('pointerdown', start, { capture: true });
     window.addEventListener('keydown', start, { capture: true });
     onSettingsChange(() => this.applyVolume());
+    // A hidden tab stops requestAnimationFrame, so update() never runs to fade out: suspend the
+    // whole context instead, and pick up again when the tab comes back.
+    document.addEventListener('visibilitychange', () => {
+      const ctx = this.g?.ctx;
+      if (!ctx) return;
+      if (document.hidden) void ctx.suspend();
+      else void ctx.resume();
+    });
   }
 
   /** Call once per rendered frame, after physics (reads this frame's events). */
@@ -50,7 +58,7 @@ export class FlightAudio {
     if (!g) return;
     const t = g.ctx.currentTime;
     const s = aircraft.state;
-    const quiet = paused || document.hidden;
+    const quiet = paused;
     g.master.gain.setTargetAtTime(quiet ? 0 : effectiveVolume() * 0.6, t, quiet ? 0.03 : 0.15);
     if (quiet) return;
 

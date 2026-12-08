@@ -2,15 +2,19 @@
  * Ground material: Lambert with either the aerial photos (see photos.ts) or the painted vertex
  * colors, plus fine brightness noise (bushes, rocks, tree crowns) below what either can carry. The
  * noise fades out with distance, where it would only shimmer.
+ *
+ * The photos already hold the real sun's light and shade, so they are not lit again: the ground shows
+ * the photo's own colors, with only a touch of relief from our sun so the hills still read with the
+ * trees and the aircraft, which our sun lights. (Like everything else they go through the tone
+ * mapping, which leaves the photo's mid-tones about where they are and deepens its shadows a little.)
  */
 import { MeshLambertMaterial, Vector2, Vector4 } from 'three';
 import type { GroundPhotos } from './photos';
 
-/**
- * The photos' brightness under our lights. They already hold the sun's shading, and Lambert
- * shades them again, so they come out darker than the painted colors without a lift.
- */
-const PHOTO_GAIN = 1.35;
+/** Share of our sun's shading laid over the photos (0: the photo as it is; 1: lit again in full). */
+const PHOTO_RELIEF = 0.3;
+/** Light a slope turned from our sun still gets, as a share of direct sun (keeps the relief gentle). */
+const PHOTO_AMBIENT = 0.4;
 
 export interface TerrainMaterial {
   material: MeshLambertMaterial;
@@ -24,7 +28,8 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
   const m = photos?.meta;
   const uniforms = {
     usePhotos: { value: photos ? 1 : 0 },
-    photoGain: { value: PHOTO_GAIN },
+    photoRelief: { value: PHOTO_RELIEF },
+    photoAmbient: { value: PHOTO_AMBIENT },
     photoOverview: { value: photos?.overview ?? null },
     photoRing: { value: photos?.ring ?? null },
     photoTiles: { value: photos?.tiles ?? null },
@@ -65,7 +70,8 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
         }
         #ifdef GROUND_PHOTOS
         uniform float usePhotos;
-        uniform float photoGain;
+        uniform float photoRelief;
+        uniform float photoAmbient;
         uniform sampler2D photoOverview;
         uniform sampler2D photoRing;
         uniform highp sampler2DArray photoTiles;
@@ -100,7 +106,7 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
         float detailStrength = 1.0;
         #ifdef GROUND_PHOTOS
         if (usePhotos > 0.5) {
-          diffuseColor.rgb = groundPhoto(vTerrainPos.xz) * photoGain;
+          diffuseColor.rgb = groundPhoto(vTerrainPos.xz);
           detailStrength = 0.5; // the photo has its own texture down to 4 m
         }
         #endif
@@ -111,10 +117,26 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
           diffuseColor.rgb *= mix(1.0 + (0.56 * d - 0.28) * detailStrength, 1.0, fade);
         }`,
       );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      /* glsl */ `#ifdef GROUND_PHOTOS
+      if (usePhotos > 0.5) {
+        // The photo as it is, times a little of our sun's relief: a slope's light against flat ground's.
+        float relief = 1.0;
+        #if NUM_DIR_LIGHTS > 0
+          vec3 toSun = directionalLights[0].direction;
+          vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          relief = (max(dot(normal, toSun), 0.0) + photoAmbient) / (max(dot(up, toSun), 0.0) + photoAmbient);
+        #endif
+        outgoingLight = diffuseColor.rgb * mix(1.0, relief, photoRelief);
+      }
+      #endif
+      #include <opaque_fragment>`,
+    );
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
   };
   // Same program for every terrain chunk; tell three.js the shader differs from plain Lambert.
-  material.customProgramCacheKey = () => (photos ? 'terrain-photos-v1' : 'terrain-detail-v1');
+  material.customProgramCacheKey = () => (photos ? 'terrain-photos-v2' : 'terrain-detail-v1');
   return {
     material,
     setPhotos(on: boolean) {

@@ -3,7 +3,7 @@ import { Scene, Vector2, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } 
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
-import { FloatUltralight } from './aircraft/floatUltralight';
+import { FloatUltralight, START } from './aircraft/floatUltralight';
 import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
 import { FlightAudio } from './audio/flightAudio';
@@ -25,7 +25,7 @@ app.appendChild(renderer.domElement);
 
 const scene = new Scene();
 loadingProgress(null, 'Loading the lake…');
-const world = await LakeTravisWorld.load(scene, renderer).catch((err: unknown) => {
+const world = await LakeTravisWorld.load(scene, renderer, { preloadAt: START, onProgress: loadingProgress }).catch((err: unknown) => {
   loadingFailed(err);
   throw err;
 });
@@ -37,6 +37,9 @@ const activities = new Activities(scene, world, aircraft);
 // Wind, gusts and thermals follow the pause-screen settings.
 const weather = new LakeWeather(world, settings);
 onSettingsChange((s) => weather.configure(s));
+// Aerial photos or painted ground, from the pause screen.
+world.setGroundLook(settings.ground);
+onSettingsChange((s) => world.setGroundLook(s.ground));
 
 const ctx: GameContext = {
   scene,

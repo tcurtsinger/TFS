@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "bake:terrain": "node tools/bake-terrain/bake.mjs",
+    "bake:imagery": "node tools/bake-imagery/bake.mjs",
     "test": "vitest run"
   },
   "dependencies": {

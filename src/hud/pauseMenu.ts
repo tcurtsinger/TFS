@@ -73,6 +73,7 @@ export class PauseMenu {
         <div class="settings">
           <span>Speed<span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span></span>
           <span>Pitch<span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span></span>
+          <span title="Painted colors are lighter on old graphics cards">Ground<span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span></span>
           <span class="sound">Sound<input type="range" min="0" max="100" step="5" aria-label="Volume" data-volume><span class="seg"><button data-mute aria-pressed="false">mute</button></span></span>
           <span class="pad" data-pad><i></i><span data-pad-text></span></span>
         </div>
@@ -88,6 +89,13 @@ export class PauseMenu {
       const v = (e.target as HTMLElement).dataset.v;
       if (v === 'kn' || v === 'mph') {
         settings.speedUnits = v;
+        this.saveAndSync();
+      }
+    });
+    this.q('[data-ground]').addEventListener('click', (e) => {
+      const v = (e.target as HTMLElement).dataset.v;
+      if (v === 'photos' || v === 'painted') {
+        settings.ground = v;
         this.saveAndSync();
       }
     });
@@ -200,6 +208,7 @@ export class PauseMenu {
     for (const b of this.q('[data-pitch]').children) {
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.v === 'inverted') === settings.invertPitch));
     }
+    this.pressed('[data-ground]', settings.ground);
     this.q('[data-pitch-note]').textContent = settings.invertPitch ? '↑ = nose up' : '↑ = nose down';
     this.q<HTMLInputElement>('[data-volume]').value = String(Math.round(settings.volume * 100));
     this.q('[data-mute]').setAttribute('aria-pressed', String(settings.muted));

@@ -15,6 +15,8 @@ export interface Settings {
   thermals: boolean;
   /** Variometer beeps when climbing (helps find thermals). */
   vario: boolean;
+  /** Ground look: aerial photos, or the painted colors (lighter on old graphics cards). */
+  ground: 'photos' | 'painted';
 }
 
 const KEY = 'tfs.settings.v1';
@@ -29,6 +31,7 @@ const DEFAULTS: Settings = {
   turbulence: 'light',
   thermals: true,
   vario: false,
+  ground: 'photos',
 };
 
 function load(): Settings {
@@ -53,6 +56,7 @@ function sanitize(s: Settings): Settings {
     turbulence: s.turbulence === 'off' || s.turbulence === 'strong' ? s.turbulence : 'light',
     thermals: s.thermals !== false,
     vario: s.vario === true,
+    ground: s.ground === 'painted' ? 'painted' : 'photos',
   };
 }
 

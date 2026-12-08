@@ -1,23 +1,33 @@
 /**
  * The real Lake Travis world: baked elevation (core ~20 x 18 km at 16 m around Mansfield Dam and
- * Pace Bend, ring of hills at 64 m out to ~53 x 49 km), painted ground, Lake Travis and Lake Austin
- * at their own levels, sky, sun and haze.
+ * Pace Bend, ring of hills at 64 m out to ~53 x 49 km), aerial photos on the ground (or painted
+ * colors), Lake Travis and Lake Austin at their own levels, Mansfield Dam, sky, sun and haze.
  */
 import {
-  BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshLambertMaterial, type PerspectiveCamera,
-  type Scene, type WebGLRenderer,
+  BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshLambertMaterial, Vector3,
+  type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from 'three';
 import type { World } from '../core/contracts';
 import { loadTerrain, type LakeMeta, type Terrain, type TerrainGrid } from './terrainData';
 import { TerrainChunks, type Rect } from './terrainChunks';
 import { Water } from './water';
 import { Sky } from './sky';
-import { terrainMaterial } from './terrainMaterial';
+import { terrainMaterial, type TerrainMaterial } from './terrainMaterial';
+import { GroundPhotos } from './photos';
 import { buildDam } from './dam';
 import { MANSFIELD_DAM } from './damGeometry';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
+
+export interface WorldLoadOptions {
+  /** Where public/ is served (ending in '/'): the terrain and photos are under it. */
+  baseUrl?: string;
+  /** Load the detailed photos around this point before resolving (where the flight starts). */
+  preloadAt?: { x: number; z: number };
+  /** Loading progress, 0..1, with a line saying what is loading. */
+  onProgress?: (fraction: number, label: string) => void;
+}
 
 export class LakeTravisWorld implements World {
   readonly bounds: Rect;
@@ -29,13 +39,40 @@ export class LakeTravisWorld implements World {
   private readonly water: Water;
   private readonly coreChunks: TerrainChunks;
   private readonly ringChunks: TerrainChunks;
+  private readonly ground: TerrainMaterial;
 
-  /** Load the baked terrain and add the world to the scene. */
-  static async load(scene: Scene, renderer: WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}terrain/`): Promise<LakeTravisWorld> {
-    return new LakeTravisWorld(scene, renderer, await loadTerrain(baseUrl));
+  /**
+   * Load the baked terrain and the aerial photos, and add the world to the scene. Without photos
+   * (missing or failing) the ground is painted.
+   */
+  static async load(scene: Scene, renderer: WebGLRenderer, options: WorldLoadOptions = {}): Promise<LakeTravisWorld> {
+    const base = options.baseUrl ?? import.meta.env.BASE_URL;
+    const report = options.onProgress ?? (() => {});
+    // Terrain ~3 MB, overview and ring photos ~2 MB, then the photos around the start.
+    let terrainDone = 0, photosDone = 0;
+    const show = () => report(0.5 * terrainDone + 0.35 * photosDone, terrainDone ? 'Loading aerial photos…' : 'Loading the lake…');
+    report(0, 'Loading the lake…');
+    const [terrain, photos] = await Promise.all([
+      loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
+      GroundPhotos.load(`${base}imagery/`, renderer, (f) => ((photosDone = f), show())).catch((err: unknown) => {
+        console.warn('Aerial photos unavailable, painting the ground instead:', err);
+        return null;
+      }),
+    ]);
+    if (photos && options.preloadAt) {
+      const at = new Vector3(options.preloadAt.x, 0, options.preloadAt.z);
+      await photos.preload(at, (f) => report(0.85 + 0.15 * f, 'Loading aerial photos…'));
+    }
+    report(1, 'Ready');
+    return new LakeTravisWorld(scene, renderer, terrain, photos);
   }
 
-  private constructor(scene: Scene, renderer: WebGLRenderer, private readonly terrain: Terrain) {
+  private constructor(
+    scene: Scene,
+    renderer: WebGLRenderer,
+    private readonly terrain: Terrain,
+    private readonly photos: GroundPhotos | null,
+  ) {
     const { meta, core, ring } = terrain;
     this.root.name = 'world';
     this.lakes = meta.lakes;
@@ -44,7 +81,8 @@ export class LakeTravisWorld implements World {
 
     this.sky = new Sky(scene, renderer);
 
-    const ground = terrainMaterial();
+    this.ground = terrainMaterial(photos);
+    const ground = this.ground.material;
     // 1 km chunks at 16, 32, 64, 128, 256 m.
     this.coreChunks = new TerrainChunks(core, meta.lakes, ground, {
       chunkCells: 64, lodDistances: [1_500, 3_500, 7_000, 14_000],
@@ -73,7 +111,18 @@ export class LakeTravisWorld implements World {
     return this.waterLevelAt(x, z) !== null;
   }
 
+  /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */
+  setGroundLook(look: 'photos' | 'painted'): void {
+    this.ground.setPhotos(look === 'photos');
+  }
+
+  /** Whether the aerial photos loaded, and the credit line to show for them. */
+  get photoCredit(): string | null {
+    return this.photos?.meta.credit ?? null;
+  }
+
   update(dt: number, camera: PerspectiveCamera): void {
+    this.photos?.update(camera.position);
     this.sky.update(camera.position);
     this.water.update(dt);
     this.coreChunks.update(camera);

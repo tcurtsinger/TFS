@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { InstancedMesh, MeshLambertMaterial } from 'three';
+import { Matrix4, Vector3, type InstancedMesh, type MeshLambertMaterial } from 'three';
+
+const _m = new Matrix4();
 import { GRAPHICS } from '../core/graphics';
 import type { GroundPhotos } from './photos';
 import {
-  CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, crownGeometry, farShare, instanceTint, isCanopy, placeTrees, type TileInput,
+  CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, canopyCover, crownGeometry, farShare, instanceTint, isCanopy, placeTrees,
+  type TileInput,
 } from './trees';
 
 /** Canopy limits of the NAIP photos (tools/bake-imagery/naip.mjs NAIP_CANOPY). */
@@ -237,6 +240,54 @@ describe('trees on the real crowns of the sharp squares', () => {
 });
 
 describe('the far layer', () => {
+  it('goes on over the ring of hills past the detailed area, fully grown there, and not on low', () => {
+    // The detailed area: one row of four 1 km tiles of woods; the ring photo (32 m) round it, woods too.
+    const px = 256;
+    const woods = new Uint8Array(px * px * 4);
+    for (let k = 0; k < px * px; k++) woods.set([...WOODS, 255], k * 4);
+    const photos = {
+      meta: {
+        core: { minX: 0, minZ: 0, tiles: { size: 1024, px, nx: 4, nz: 1 } },
+        ring: { minX: -8192, minZ: -8192, maxX: 12288, maxZ: 9216, width: 640, height: 544, file: 'ring.jpg' },
+      },
+      tilePixels: () => woods,
+      overviewPixels: (_x: number, _z: number, size: number) => ({ pixels: woods, px: size / 8 }),
+      ringPixels: (_x: number, _z: number, size: number) => ({ pixels: woods, px: size / 32 }),
+    } as unknown as GroundPhotos;
+    // Over the detailed area, 100 m in from its west edge.
+    const camera = { x: 100, y: 400, z: 500 } as never;
+    const ringMeshes = (t: Trees) => (t.group.children as InstancedMesh[]).filter((m) => m.name === 'trees (ring block)');
+    const high = new Trees(photos, land, GRAPHICS.high.trees);
+    for (let k = 0; k < 80; k++) high.update(camera);
+    const ring = ringMeshes(high);
+    // Blocks of 2 km out to 8 km: many past the edge, each drawing trees with the fully grown crowns.
+    expect(ring.length).toBeGreaterThan(10);
+    for (const m of ring) {
+      expect(m.count).toBeGreaterThan(0);
+      expect((m.material as MeshLambertMaterial).name).toBe('tree crowns (ring)');
+      // Wholly outside the detailed area (0..4096 x 0..1024).
+      const p = new Vector3();
+      for (let i = 0; i < m.count; i++) {
+        p.setFromMatrixPosition((m.getMatrixAt(i, _m), _m));
+        expect(p.x < 0 || p.x > 4096 || p.z < 0 || p.z > 1024).toBe(true);
+      }
+    }
+    // The block just west of the camera, inside the near trees' range, is there too: no near trees stand on the ring.
+    const west = ring.filter((m) => {
+      const c = new Vector3();
+      for (let i = 0; i < m.count; i++) {
+        m.getMatrixAt(i, _m);
+        c.setFromMatrixPosition(_m);
+        if (c.x < 0 && c.x > -2048 && c.z > 0 && c.z < 2048) return true;
+      }
+      return false;
+    });
+    expect(west.length).toBe(1);
+    const low = new Trees(photos, land, GRAPHICS.low.trees);
+    for (let k = 0; k < 80; k++) low.update(camera);
+    expect(ringMeshes(low)).toEqual([]);
+  });
+
   it('places fewer, bigger crowns from the 8 m overview, keeping the woods about as full', () => {
     const near = placeTrees(tile(() => WOODS), land);
     const far = placeTrees({ ...tile(() => WOODS, 7, 8), spacing: 18, scale: 1.3 }, land);
@@ -250,6 +301,30 @@ describe('the far layer', () => {
       return w / s.count;
     };
     expect(width(far) / width(near)).toBeCloseTo(1.3, 1);
+  });
+
+  it('plants trees from the 32 m ring photo by how much of each pixel is canopy', () => {
+    // Dark woods are all canopy; lighter mixes of trees and grass, less; roads and bare red ground, none.
+    const DARK_WOODS = [62, 72, 58], SAVANNA = [112, 122, 100], BARE = [128, 118, 104];
+    expect(canopyCover(...(DARK_WOODS as [number, number, number]))).toBe(1);
+    const some = canopyCover(...(SAVANNA as [number, number, number]));
+    expect(some).toBeGreaterThan(0.2);
+    expect(some).toBeLessThan(0.5);
+    expect(canopyCover(...(BARE as [number, number, number]))).toBeLessThan(some / 3);
+    expect(canopyCover(...(ROAD as [number, number, number]))).toBe(0);
+    // A 1 km square of 32 m pixels, trees every 24 m: every spot in the woods, a share in the savanna.
+    const square = (c: number[]): TileInput => {
+      const pixels = new Uint8Array(32 * 32 * 4);
+      for (let k = 0; k < 32 * 32; k++) pixels.set([...c, 255], k * 4);
+      return { pixels, px: 32, x0: 1000, z0: -2000, size: 1024, seed: 7, spacing: 24 };
+    };
+    const woods = placeTrees(square(DARK_WOODS), land), savanna = placeTrees(square(SAVANNA), land);
+    expect(woods.count).toBe(42 * 42);
+    expect(savanna.count / woods.count).toBeCloseTo(some, 1);
+    // Their color is the woods', darker than the mix the pixel shows.
+    const lum = (s: typeof woods) => (s.data[6] + s.data[7] + s.data[8]) / 3;
+    expect(lum(savanna) * 255).toBeLessThan(90);
+    expect(lum(savanna) * 255).toBeGreaterThan(75);
   });
 
   it('plants nothing off the photo (pixels with no alpha)', () => {

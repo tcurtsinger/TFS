@@ -54,6 +54,14 @@ const FAR_FADE = 1_000;
 const FAR_NEAR = 3_000;
 const FAR_LAST_SHARE = 0.5;
 /**
+ * Past the detailed area the far layer goes on over the ring of hills, from the ring photo (32 m),
+ * in the same 2 km blocks (they line up with both edges). No near trees stand there, so these are
+ * fully grown from the camera out; a little sparser, and bigger to cover about as much ground as
+ * the far blocks do from the overview (checked over the detailed area, where both photos are).
+ */
+const RING_SPACING = 24;
+const RING_SCALE = 1.85;
+/**
  * Crowns are a little lighter than the photo under them, which already holds their shadows. Our sun
  * lights the crowns but not the photo, so this makes up for the light the sun takes off them.
  */
@@ -96,6 +104,25 @@ export function isCanopy(r: number, g: number, b: number, limits: CanopyLimits =
   return (lum < limits.lum && g - r >= 3 && g >= b) || (lum < limits.dark && g >= r && b - g <= 10);
 }
 
+/**
+ * Photos this coarse (m per pixel) or more mix canopy and the ground between in each pixel, so
+ * trees there go by how much of a pixel is canopy (canopyCover) and not by canopy or not.
+ */
+const COARSE = 16;
+/** Canopy brightness in the ring photo (mean sRGB of its woods): coarse pixels' trees take it. */
+const COVER_LUM = 83;
+
+/**
+ * How much of a coarse photo pixel (sRGB 0..255) is tree canopy, 0..1: all of it as dark as woods,
+ * less the lighter it is, and less again where it is redder than green (bare ground, roofs, roads).
+ * Fitted to the NAIP ring photo (32 m) against the canopy in the 8 m overview over the detailed area.
+ */
+export function canopyCover(r: number, g: number, b: number): number {
+  if (b - g > 10) return 0;
+  const t = (140 - (r + g + b) / 3 - (g < r ? 10 : 0)) / 60;
+  return t <= 0 ? 0 : t >= 1 ? 1 : t * Math.sqrt(t);
+}
+
 export interface TileInput {
   /** RGBA pixels, `px` x `px`, row 0 at the north edge (z0). */
   pixels: ArrayLike<number>;
@@ -123,6 +150,7 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
   const { pixels, px, x0, z0, size, seed } = tile;
   const spacing = tile.spacing ?? TREE_SPACING;
   const m = size / px; // meters per pixel
+  const coarse = m >= COARSE;
   const n = Math.floor(size / spacing);
   const found: number[] = [];
   const ranks: number[] = [];
@@ -133,7 +161,8 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
       const z = z0 + (cj + 0.15 + 0.7 * h2) * spacing;
       if (tile.skip?.(x, z)) continue;
       // Canopy share and mean canopy color over 3 x 3 patches of 4 m (12 m) around the spot: a
-      // patch is one pixel of 4 m photos, or the mean of the pixels in it of sharper ones.
+      // patch is one pixel of 4 m photos, or the mean of the pixels in it of sharper ones. (Of
+      // coarse photos, a patch is one pixel, and the share each holds; trees go by that share.)
       const step = Math.max(1, Math.round(PATCH / m));
       const pi = Math.floor((x - x0) / m) - (step >> 1), pj = Math.floor((z - z0) / m) - (step >> 1);
       let canopy = 0, cr = 0, cg = 0, cb = 0, seen = 0;
@@ -151,14 +180,20 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
           }
           if (!n) continue;
           seen++;
-          if (isCanopy(r / n, g / n, b / n, tile.canopy)) {
+          if (coarse) {
+            // A share of canopy, its color darkened to the woods' from the lighter mix.
+            const f = canopyCover(r / n, g / n, b / n);
+            const q = (f * Math.min(1, (COVER_LUM * 3 * n) / (r + g + b))) / n;
+            canopy += f;
+            cr += r * q; cg += g * q; cb += b * q;
+          } else if (isCanopy(r / n, g / n, b / n, tile.canopy)) {
             canopy++;
             cr += r / n; cg += g / n; cb += b / n;
           }
         }
       }
       const share = seen ? canopy / seen : 0;
-      if (h3 > smoothstep(0.3, 0.75, share)) continue;
+      if (h3 > (coarse ? share : smoothstep(0.3, 0.75, share))) continue;
       if (world.waterLevelAt(x, z) !== null || world.structureAt?.(x, z)) continue;
       // Live oak: broad and rounded; cedar: narrower and taller for its width. About 6 in 10 are
       // cedar. Crowns are bigger where the woods are thick, so the canopy closes up there.
@@ -240,6 +275,9 @@ export class Trees {
   private readonly farMaterial: MeshLambertMaterial;
   private readonly farRange: { value: Vector2 };
   private readonly farGrow: { value: Vector2 };
+  /** The ring's far blocks: the same crowns, fully grown (no near trees to grow in after). */
+  private readonly ringMaterial: MeshLambertMaterial;
+  private readonly ringRange: { value: Vector2 };
   private far = 0;
   /** Trees found on the real crowns of each sharp photo square (by square), kept while near. */
   private readonly crownSets = new Map<number, CrownSet>();
@@ -256,6 +294,8 @@ export class Trees {
     ({ material: this.material, range: this.range } = crownMaterial(true));
     ({ material: this.farMaterial, range: this.farRange, grow: this.farGrow } = crownMaterial(false));
     this.farMaterial.name = 'tree crowns (far)';
+    ({ material: this.ringMaterial, range: this.ringRange } = crownMaterial(false));
+    this.ringMaterial.name = 'tree crowns (ring)';
     this.sharpTiles = new Set(photos.meta.sharp?.tiles ?? []);
     this.round = this.crowns[level.nearDetail];
     this.setLevel(level);
@@ -275,6 +315,7 @@ export class Trees {
     // The far layer grows in where the near trees shrink away.
     this.far = level.far > level.radius ? level.far : 0;
     this.farRange.value.set(this.far - FAR_FADE, this.far);
+    this.ringRange.value.copy(this.farRange.value);
     this.farGrow.value.set(level.radius - FADE, level.radius);
     if (!this.far) {
       for (const b of this.farBlocks.values()) {
@@ -481,12 +522,21 @@ export class Trees {
     return true;
   }
 
-  /** The far layer: share out the blocks in reach, and build the nearest missing one if `build`. */
+  /**
+   * The far layer: share out the blocks in reach, and build the nearest missing one if `build`.
+   * Blocks run on from the detailed area's over the ring of hills round it (keys from the ring's
+   * north-west block); those wholly in the detailed area grow in past the near trees.
+   */
   private updateFar(camera: Vector3, build: boolean): void {
     if (!this.far) return;
     const { minX, minZ, tiles } = this.photos.meta.core;
     const size = tiles.size * FAR_BLOCK;
     const nbx = Math.ceil(tiles.nx / FAR_BLOCK), nbz = Math.ceil(tiles.nz / FAR_BLOCK);
+    // The ring's blocks (none without a ring photo, as in tests): indices from the core's corner.
+    const ring = this.photos.meta.ring;
+    const ri0 = ring ? Math.floor((ring.minX - minX) / size) : 0, ri1 = ring ? Math.ceil((ring.maxX - minX) / size) - 1 : nbx - 1;
+    const rj0 = ring ? Math.floor((ring.minZ - minZ) / size) : 0, rj1 = ring ? Math.ceil((ring.maxZ - minZ) / size) - 1 : nbz - 1;
+    const across = ri1 - ri0 + 1;
     const far = this.far, from = this.radius - FADE;
     for (const [key, b] of this.farBlocks) {
       if (Math.hypot(b.cx - camera.x, b.cz - camera.z) > far + size + 500) {
@@ -495,32 +545,35 @@ export class Trees {
         this.farBlocks.delete(key);
       } else b.mesh.count = 0;
     }
-    let next: { key: number; x: number; z: number; d: number } | null = null;
-    const i0 = Math.max(0, Math.floor((camera.x - far - minX) / size)), i1 = Math.min(nbx - 1, Math.floor((camera.x + far - minX) / size));
-    const j0 = Math.max(0, Math.floor((camera.z - far - minZ) / size)), j1 = Math.min(nbz - 1, Math.floor((camera.z + far - minZ) / size));
+    let next: { key: number; i: number; j: number; x: number; z: number; d: number; inCore: boolean } | null = null;
+    const i0 = Math.max(ri0, Math.floor((camera.x - far - minX) / size)), i1 = Math.min(ri1, Math.floor((camera.x + far - minX) / size));
+    const j0 = Math.max(rj0, Math.floor((camera.z - far - minZ) / size)), j1 = Math.min(rj1, Math.floor((camera.z + far - minZ) / size));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
+        const inCore = i >= 0 && j >= 0 && i < nbx && j < nbz;
         const x = minX + i * size, z = minZ + j * size;
         const dx = Math.max(x - camera.x, 0, camera.x - x - size), dz = Math.max(z - camera.z, 0, camera.z - z - size);
         const d = Math.hypot(dx, dz);
         const reach = Math.hypot(Math.max(camera.x - x, x + size - camera.x), Math.max(camera.z - z, z + size - camera.z));
-        // Past the far edge, or all of it still inside the near trees' range.
-        if (d > far || reach < from) continue;
-        const key = j * nbx + i;
+        // Past the far edge, or (in the detailed area) all of it still inside the near trees' range.
+        if (d > far || (inCore && reach < from)) continue;
+        const key = (j - rj0) * across + (i - ri0);
         const block = this.farBlocks.get(key);
         if (block) block.mesh.count = Math.ceil(block.trees * farShare(d, far));
-        else if (build && (!next || d < next.d)) next = { key, x, z, d };
+        else if (build && (!next || d < next.d)) next = { key, i, j, x, z, d, inCore };
       }
     }
     if (!next) return;
-    const photo = this.photos.overviewPixels(next.x, next.z, size);
+    const photo = next.inCore ? this.photos.overviewPixels(next.x, next.z, size) : this.photos.ringPixels?.(next.x, next.z, size);
     if (!photo) return;
     const set = placeTrees({
-      pixels: photo.pixels, px: photo.px, x0: next.x, z0: next.z, size, seed: 100_003 + next.key,
-      canopy: this.photos.meta.canopy, spacing: FAR_SPACING, scale: FAR_SCALE,
+      pixels: photo.pixels, px: photo.px, x0: next.x, z0: next.z, size, canopy: this.photos.meta.canopy,
+      ...(next.inCore
+        ? { seed: 100_003 + next.j * nbx + next.i, spacing: FAR_SPACING, scale: FAR_SCALE }
+        : { seed: 200_003 + next.key, spacing: RING_SPACING, scale: RING_SCALE }),
     }, this.world);
-    const mesh = this.instances(set, this.farCrown, this.farMaterial);
-    mesh.name = 'trees (far block)';
+    const mesh = this.instances(set, this.farCrown, next.inCore ? this.farMaterial : this.ringMaterial);
+    mesh.name = next.inCore ? 'trees (far block)' : 'trees (ring block)';
     mesh.count = Math.ceil(set.count * farShare(next.d, far));
     this.farBlocks.set(next.key, { mesh, trees: set.count, cx: next.x + size / 2, cz: next.z + size / 2 });
     this.group.add(mesh);
@@ -533,6 +586,7 @@ export class Trees {
     for (const g of [...this.crowns, this.farCrown]) g.dispose();
     this.material.dispose();
     this.farMaterial.dispose();
+    this.ringMaterial.dispose();
   }
 
   private instances(set: TreeSet, geometry: BufferGeometry, material: Material = this.material): InstancedMesh {

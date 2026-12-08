@@ -8,10 +8,25 @@ export interface Settings {
   volume: number;
   /** Sound off, keeping the volume for when it comes back on. */
   muted: boolean;
+  /** Weather: compass degrees the wind blows from, its speed in knots, gusts, thermals. */
+  windFromDeg: number;
+  windSpeedKt: number;
+  turbulence: 'off' | 'light' | 'strong';
+  thermals: boolean;
 }
 
 const KEY = 'tfs.settings.v1';
-const DEFAULTS: Settings = { speedUnits: 'kn', invertPitch: false, volume: 0.8, muted: false };
+const DEFAULTS: Settings = {
+  speedUnits: 'kn',
+  invertPitch: false,
+  volume: 0.8,
+  muted: false,
+  // A light southerly breeze on a sunny afternoon (see weather/lakeWeather.ts).
+  windFromDeg: 170,
+  windSpeedKt: 8,
+  turbulence: 'light',
+  thermals: true,
+};
 
 function load(): Settings {
   try {
@@ -30,6 +45,10 @@ function sanitize(s: Settings): Settings {
     invertPitch: s.invertPitch === true,
     volume: Number.isFinite(s.volume) ? Math.min(1, Math.max(0, s.volume)) : DEFAULTS.volume,
     muted: s.muted === true,
+    windFromDeg: Number.isFinite(s.windFromDeg) ? ((Math.round(s.windFromDeg) % 360) + 360) % 360 : DEFAULTS.windFromDeg,
+    windSpeedKt: Number.isFinite(s.windSpeedKt) ? Math.min(30, Math.max(0, s.windSpeedKt)) : DEFAULTS.windSpeedKt,
+    turbulence: s.turbulence === 'off' || s.turbulence === 'strong' ? s.turbulence : 'light',
+    thermals: s.thermals !== false,
   };
 }
 

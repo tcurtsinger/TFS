@@ -4,7 +4,8 @@ import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight } from './aircraft/floatUltralight';
-import { CalmWeather } from './weather/calmWeather';
+import { LakeWeather } from './weather/lakeWeather';
+import { onSettingsChange, settings } from './core/settings';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -29,10 +30,14 @@ const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
 const input = new GameInput(renderer.domElement);
+// Wind, gusts and thermals follow the pause-screen settings.
+const weather = new LakeWeather(world, settings);
+onSettingsChange((s) => weather.configure(s));
+
 const ctx: GameContext = {
   scene,
   world,
-  weather: new CalmWeather(),
+  weather,
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),

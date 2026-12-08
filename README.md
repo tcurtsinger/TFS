@@ -84,6 +84,14 @@ from the photo tiles already loaded around the camera (no extra download), withi
 tiles draw rounder crowns and all their trees; farther ones a share, shrinking away at the edge.
 The pause screen's **Trees** switch turns them off on slow graphics cards.
 
+## Marinas
+Each marina's docks are traced from the aerial photos (`src/world/marinaDocks.ts`, built in
+`src/world/docks.ts`): covered and open slips with boats in most of them (sailboats at Austin Yacht
+Club), walkways, gangways up the bank, and a windsock on the shore that swings and fills with the
+wind. The photos show the lake about 7 m higher than our 644 ft, so docks now over dry bed sit out on
+the water, as floating docks are moved when the lake drops. Decks are solid: the floats or a wingtip
+hitting one crash with its name, and every landing lane the challenges can pick keeps 30 m clear.
+
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
 Aerial photos and Mansfield Dam's line: USDA, USGS The National Map: Orthoimagery (public domain).

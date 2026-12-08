@@ -106,6 +106,8 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
 
 interface Block {
   mesh: InstancedMesh;
+  /** Trees placed in the tile (its buffers hold at least one, so an empty tile's are not this). */
+  trees: number;
   cx: number;
   cz: number;
 }
@@ -158,7 +160,7 @@ export class Trees {
         const tile = j * nx + i;
         const block = this.blocks.get(tile);
         if (block) {
-          block.mesh.count = Math.ceil(block.mesh.instanceMatrix.count * share(d));
+          block.mesh.count = Math.ceil(block.trees * share(d));
           block.mesh.geometry = d < ROUND_NEAR ? this.round : this.rough;
         }
         else todo.push({ tile, i, j, d });
@@ -173,7 +175,7 @@ export class Trees {
       const set = placeTrees({ pixels, px: tiles.px, x0: minX + t.i * size, z0: minZ + t.j * size, size, seed: t.tile }, this.world);
       const mesh = this.instances(set, t.d < ROUND_NEAR ? this.round : this.rough);
       mesh.count = Math.ceil(set.count * share(t.d));
-      this.blocks.set(t.tile, { mesh, cx: minX + (t.i + 0.5) * size, cz: minZ + (t.j + 0.5) * size });
+      this.blocks.set(t.tile, { mesh, trees: set.count, cx: minX + (t.i + 0.5) * size, cz: minZ + (t.j + 0.5) * size });
       this.group.add(mesh);
       built++;
     }

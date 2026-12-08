@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import type { Mesh } from 'three';
+import { LANDMARKS, landmark } from '../core/landmarks';
+import { landingClear } from '../activities/landingDirection';
+import { bakedTerrain } from './bakedTerrain.testutil';
+import { DECK_TOP, Docks } from './docks';
+import { MARINA_DOCKS, type DockRow } from './marinaDocks';
+
+const DEG = Math.PI / 180;
+/** As the landing challenge flies it (activities/landingChallenge.ts). */
+const APPROACH = { distance: 900, height: 100 };
+/** Every landing lane keeps this far from any dock, m. */
+const LANE_MARGIN = 30;
+
+/** Points over a row's deck, every ~2 m along and across. */
+function rowPoints(r: DockRow): [number, number][] {
+  const [x0, z0] = r.from, [x1, z1] = r.to;
+  const len = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / len, uz = (z1 - z0) / len;
+  const pts: [number, number][] = [];
+  const across = Math.max(1, Math.ceil(r.width / 2));
+  for (let a = 0; a <= len; a += Math.min(2, len)) {
+    for (let k = 0; k <= across; k++) {
+      const w = -r.width / 2 + (r.width * k) / across;
+      pts.push([x0 + ux * a - uz * w, z0 + uz * a + ux * w]);
+    }
+  }
+  return pts;
+}
+
+describe('marina docks', async () => {
+  const terrain = await bakedTerrain();
+  const level = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!.level;
+  const docks = new Docks(MARINA_DOCKS, level, terrain);
+  // The world's surface with the docks on it, as LakeTravisWorld composes it.
+  const surface = {
+    heightAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), docks.deckAt(x, z)),
+    waterLevelAt: (x: number, z: number) => {
+      const w = terrain.waterLevelAt(x, z);
+      return w !== null && docks.deckAt(x, z) > w ? null : w;
+    },
+  };
+
+  it('has docks at every marina', () => {
+    const marinas = LANDMARKS.filter((l) => l.kind === 'marina').map((l) => l.id).sort();
+    expect(MARINA_DOCKS.map((d) => d.id).sort()).toEqual(marinas);
+  });
+
+  it('floats every dock on Lake Travis, none buried in the bank', () => {
+    for (const m of MARINA_DOCKS) {
+      m.rows.forEach((r, n) => {
+        if (r.kind === 'ramp') return;
+        const pts = rowPoints(r);
+        const wet = pts.filter(([x, z]) => terrain.waterLevelAt(x, z) === level).length;
+        expect(wet / pts.length, `${m.id} row ${n}`).toBeGreaterThanOrEqual(0.9);
+        // The deck top is 0.45 m over the lake: a shore end may rest on the bank, never under it.
+        const high = Math.max(...pts.map(([x, z]) => terrain.heightAt(x, z)));
+        expect(high - level, `${m.id} row ${n}`).toBeLessThanOrEqual(0.5);
+      });
+    }
+  });
+
+  it('runs each gangway from the docks up onto dry land', () => {
+    for (const m of MARINA_DOCKS) {
+      for (const r of m.rows.filter((q) => q.kind === 'ramp')) {
+        expect(terrain.waterLevelAt(...r.to), m.id).toBeNull();
+        expect(terrain.heightAt(...r.to), m.id).toBeGreaterThan(level);
+        // It starts on the water, or where another gangway ends.
+        const chained = m.rows.some((q) => q.kind === 'ramp' && q.to[0] === r.from[0] && q.to[1] === r.from[1]);
+        expect(chained || terrain.waterLevelAt(...r.from) === level, m.id).toBe(true);
+      }
+    }
+  });
+
+  it('puts each windsock on the shore near its docks', () => {
+    for (const m of MARINA_DOCKS) {
+      const [x, z] = m.windsock;
+      expect(terrain.waterLevelAt(x, z), m.id).toBeNull();
+      expect(terrain.heightAt(x, z), m.id).toBeGreaterThan(level + 1);
+      const near = Math.min(...m.rows.flatMap(rowPoints).map(([px, pz]) => Math.hypot(px - x, pz - z)));
+      expect(near, m.id).toBeLessThan(300);
+    }
+  });
+
+  it('keeps every landing lane the picker can choose 30 m off the docks', () => {
+    for (const m of MARINA_DOCKS) {
+      const spot = landmark(m.id).landingAt!;
+      // With the docks solid, the marina's own heading is still open.
+      expect(landingClear(surface, spot.x, spot.z, spot.heading, level, APPROACH), m.id).toBe(true);
+      const pts = m.rows.flatMap(rowPoints);
+      for (const turn of [0, 180]) {
+        for (let k = -30; k <= 30; k += 5) {
+          const h = spot.heading + (turn + k) * DEG;
+          if (!landingClear(surface, spot.x, spot.z, h, level, APPROACH)) continue;
+          const fx = Math.sin(h), fz = -Math.cos(h);
+          for (const [x, z] of pts) {
+            // From 150 m before the mark to 400 m past it; 15 m each side over the touchdown zone.
+            const along = Math.max(-150, Math.min(400, (x - spot.x) * fx + (z - spot.z) * fz));
+            const off = Math.hypot(x - (spot.x + fx * along), z - (spot.z + fz * along)) - (along <= 100 ? 15 : 0);
+            expect(off, `${m.id} heading ${Math.round((h / DEG + 360) % 360)}`).toBeGreaterThanOrEqual(LANE_MARGIN);
+          }
+        }
+      }
+    }
+  });
+
+  it('makes the decks solid and names them', () => {
+    const row = MARINA_DOCKS.find((d) => d.id === 'crosswater')!.rows[0];
+    const x = (row.from[0] + row.to[0]) / 2, z = (row.from[1] + row.to[1]) / 2;
+    expect(docks.deckAt(x, z)).toBeCloseTo(level + DECK_TOP, 6);
+    expect(docks.nameAt(x, z)).toBe('the Crosswater Yacht Club docks');
+    expect(surface.waterLevelAt(x, z)).toBeNull();
+    // Open water beside it.
+    expect(docks.deckAt(x, z - 40)).toBe(-Infinity);
+    expect(docks.nameAt(x, z - 40)).toBeNull();
+    expect(surface.waterLevelAt(x, z - 40)).toBe(level);
+    // A gangway follows the ground up the bank.
+    const ramp = MARINA_DOCKS.find((d) => d.id === 'crosswater')!.rows.find((r) => r.kind === 'ramp')!;
+    const [rx, rz] = [ramp.to[0] - 0.01 * (ramp.to[0] - ramp.from[0]), ramp.to[1] - 0.01 * (ramp.to[1] - ramp.from[1])];
+    expect(docks.deckAt(rx, rz)).toBeGreaterThan(terrain.heightAt(rx, rz));
+    expect(docks.deckAt(rx, rz)).toBeLessThan(terrain.heightAt(rx, rz) + 1);
+  });
+
+  it('builds one mesh per marina plus the windsocks, within a triangle budget', () => {
+    const meshes = docks.group.children as Mesh[];
+    expect(meshes.length).toBe(MARINA_DOCKS.length + 1);
+    let triangles = 0;
+    for (const mesh of meshes.slice(0, -1)) {
+      const pos = mesh.geometry.getAttribute('position');
+      triangles += pos.count / 3;
+      for (let i = 0; i < pos.count; i += 97) expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
+    }
+    expect(triangles).toBeGreaterThan(5_000);
+    expect(triangles).toBeLessThan(150_000);
+  });
+
+  it('turns the windsocks downwind and lifts them with the wind', () => {
+    const sock = docks.group.children.at(-1) as import('three').InstancedMesh;
+    const east = { windAt: (_x: number, _y: number, _z: number, out: import('three').Vector3) => out.set(8, 0, 0) };
+    for (let i = 0; i < 200; i++) docks.update(1 / 30, east);
+    const m = new (sock.instanceMatrix.array.constructor as Float32ArrayConstructor)(16);
+    m.set(sock.instanceMatrix.array.subarray(0, 16));
+    // The sock's own +x axis (its length) now points east and level.
+    expect(m[0]).toBeGreaterThan(0.95);
+    expect(Math.abs(m[1])).toBeLessThan(0.2);
+    const calm = { windAt: (_x: number, _y: number, _z: number, out: import('three').Vector3) => out.set(0, 0, 0) };
+    for (let i = 0; i < 200; i++) docks.update(1 / 30, calm);
+    m.set(sock.instanceMatrix.array.subarray(0, 16));
+    // Hanging down.
+    expect(m[1]).toBeLessThan(-0.9);
+  });
+});

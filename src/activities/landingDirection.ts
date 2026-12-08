@@ -68,11 +68,12 @@ export function landingHeading(
   if (wind.speed < CALM_WIND) return spot.heading;
   let best = spot.heading;
   let bestCost = Infinity;
-  for (const base of [spot.heading, spot.heading + Math.PI]) {
+  for (const turn of [0, Math.PI]) {
     for (let k = -SWING_DEG; k <= SWING_DEG; k += STEP_DEG) {
-      const h = wrap(base + k * DEG);
-      // Ties go to the straighter line along the channel.
-      const cost = headingGap(h, wind.from) + Math.abs(k) * 1e-4;
+      const h = wrap(spot.heading + turn + k * DEG);
+      // Ties go to the straighter line along the channel, then to the marina's own heading (a wind
+      // square across open water is as near one way as the other).
+      const cost = headingGap(h, wind.from) + Math.abs(k) * 1e-4 + (turn ? 1e-6 : 0);
       if (cost >= bestCost || !landingClear(world, spot.x, spot.z, h, level, approach)) continue;
       best = h;
       bestCost = cost;

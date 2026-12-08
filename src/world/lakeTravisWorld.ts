@@ -1,13 +1,14 @@
 /**
  * The real Lake Travis world: baked elevation (core ~20 x 18 km at 16 m around Mansfield Dam and
  * Pace Bend, ring of hills at 64 m out to ~53 x 49 km), aerial photos on the ground (or painted
- * colors), Lake Travis and Lake Austin at their own levels, Mansfield Dam, sky, sun and haze.
+ * colors), Lake Travis and Lake Austin at their own levels, Mansfield Dam, marina docks, sky, sun
+ * and haze.
  */
 import {
   BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshLambertMaterial, Vector3,
   type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from 'three';
-import type { World } from '../core/contracts';
+import type { Weather, World } from '../core/contracts';
 import { loadTerrain, type LakeMeta, type Terrain, type TerrainGrid } from './terrainData';
 import { TerrainChunks, type Rect } from './terrainChunks';
 import { Water } from './water';
@@ -17,6 +18,8 @@ import { GroundPhotos } from './photos';
 import { Trees } from './trees';
 import { buildDam } from './dam';
 import { MANSFIELD_DAM } from './damGeometry';
+import { Docks } from './docks';
+import { MARINA_DOCKS } from './marinaDocks';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
@@ -43,6 +46,9 @@ export class LakeTravisWorld implements World {
   private readonly ground: TerrainMaterial;
   /** Trees stand where the photos show woods (none without photos). */
   readonly trees: Trees | null;
+  /** The marinas' docks, boats and windsocks; their decks are solid. */
+  readonly docks: Docks;
+  private weather: Pick<Weather, 'windAt'> | null = null;
 
   /**
    * Load the baked terrain and the aerial photos, and add the world to the scene. Without photos
@@ -99,17 +105,26 @@ export class LakeTravisWorld implements World {
 
     this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap);
     this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
+    const travis = meta.lakes.find((l) => l.name === 'Lake Travis');
+    if (!travis) throw new Error('terrain: no Lake Travis');
+    this.docks = new Docks(MARINA_DOCKS, travis.level, terrain);
+    this.root.add(this.docks.group);
     this.trees = photos ? new Trees(photos, this) : null;
     if (this.trees) this.root.add(this.trees.group);
     scene.add(this.root);
   }
 
+  /** Ground, lake bottom, dam top or dock deck. */
   heightAt(x: number, z: number): number {
-    return this.terrain.heightAt(x, z);
+    const ground = this.terrain.heightAt(x, z);
+    const deck = this.docks.deckAt(x, z);
+    return deck > ground ? deck : ground;
   }
 
+  /** The lake's level, except under a dock deck (null there: the deck is the surface). */
   waterLevelAt(x: number, z: number): number | null {
-    return this.terrain.waterLevelAt(x, z);
+    const level = this.terrain.waterLevelAt(x, z);
+    return level !== null && this.docks.deckAt(x, z) > level ? null : level;
   }
 
   isWater(x: number, z: number): boolean {
@@ -117,7 +132,12 @@ export class LakeTravisWorld implements World {
   }
 
   structureAt(x: number, z: number): string | null {
-    return this.terrain.structureAt(x, z);
+    return this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z);
+  }
+
+  /** The weather the windsocks follow. */
+  setWeather(weather: Pick<Weather, 'windAt'>): void {
+    this.weather = weather;
   }
 
   /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */
@@ -140,6 +160,7 @@ export class LakeTravisWorld implements World {
     if (this.trees?.group.visible) this.trees.update(camera.position);
     this.sky.update(camera.position);
     this.water.update(dt);
+    this.docks.update(dt, this.weather);
     this.coreChunks.update(camera);
     this.ringChunks.update(camera);
   }

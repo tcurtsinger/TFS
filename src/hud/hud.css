@@ -39,14 +39,30 @@
   border-bottom-width: 2px; border-radius: 5px;
 }
 .menu .note { color: #8696a8; font-size: 13px; margin-left: 4px; }
-.menu .settings {
-  display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; margin-top: 18px; padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 15px; color: #94a3b8;
+/* Tabs under the buttons, and their panels. All panels share one grid cell, so the card keeps the
+   height of the tallest and doesn't jump when the tab changes. */
+.menu .tabs { display: flex; gap: 2px; margin: 0 0 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.menu .tabs button {
+  font: 600 15px/1 var(--ui-font); padding: 10px 14px 12px; margin-bottom: -1px; cursor: pointer;
+  color: #94a3b8; background: none; border: 0; border-bottom: 2px solid transparent;
 }
+.menu .tabs button:hover { color: #e5edf5; }
+.menu .tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #fbbf24; }
+.menu .tabs button:focus-visible { outline: 2px solid #7dd3fc; outline-offset: -2px; border-radius: 6px; }
+.menu .panels { display: grid; }
+.menu .panels > section { grid-area: 1 / 1; min-width: 0; }
+.menu .panels > section.off { visibility: hidden; }
+.menu .about { margin: 14px 0 0; font-size: 15px; color: #b6c4d3; max-width: 70ch; }
+/* Label and control rows (Weather and Settings). */
+.menu .form { display: grid; grid-template-columns: max-content 1fr; gap: 12px 26px; align-items: center; font-size: 15px; }
+.menu .form .lbl { color: #94a3b8; }
+.menu .form .seg { margin-left: 0; justify-self: start; }
+.menu .form .row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.menu .form .note { margin-left: 0; }
 .menu .seg { display: inline-flex; margin-left: 8px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; overflow: hidden; }
 .menu .seg button { font: 600 14px/1 var(--ui-font); padding: 7px 12px; border: 0; background: transparent; color: #cbd5e1; cursor: pointer; }
 .menu .seg button[aria-pressed="true"] { background: #e5edf5; color: #0f172a; }
-.menu .pad { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.menu .pad { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #cbd5e1; }
 .menu .pad i { width: 9px; height: 9px; border-radius: 50%; background: #64748b; display: inline-block; }
 .menu .pad.ok i { background: #4ade80; }
 
@@ -139,7 +155,7 @@
 .ghud .map-title span { font: 500 13px/1 var(--ui-font); color: #94a3b8; }
 
 /* ---- activities ---- */
-.menu .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.menu .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .menu .acts button {
   display: inline-flex; align-items: baseline; gap: 8px; font: 600 14px/1 var(--ui-font); padding: 9px 13px; border-radius: 999px;
   cursor: pointer; color: #e5edf5; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.2);
@@ -180,13 +196,10 @@
 .act-results .btn:hover { filter: brightness(1.1); }
 
 /* Weather on the pause screen: wind, turbulence, thermals, variometer. */
-.menu .settings.wx { margin: 0 0 22px; padding-top: 0; border-top: 0; gap: 12px 26px; }
-.menu .wx-head { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
-.menu .wx-head h2 { margin: 0; }
-.menu .wx-head .seg button { padding: 6px 11px; font-size: 13px; }
 .menu .wx-range { display: inline-flex; align-items: center; gap: 8px; }
 .menu .wx-range input[type="range"] { width: 120px; accent-color: #fbbf24; }
 .menu .wx-range b { font: 600 14px/1 var(--num-font); color: #e5edf5; min-width: 7ch; }
+.menu .wx-dial-space { width: 26px; flex: none; }
 .menu .wx-dial circle { fill: rgba(255, 255, 255, 0.06); stroke: rgba(255, 255, 255, 0.25); }
 .menu .wx-dial path { fill: none; stroke: #7dd3fc; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 

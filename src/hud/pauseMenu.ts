@@ -25,13 +25,18 @@ const GAMEPAD: [string, string][] = [
   ['Throttle', '<kbd>RB</kbd> more <kbd>LB</kbd> less'],
   ['Pitch trim', 'D-pad <kbd>↑</kbd> nose down <kbd>↓</kbd> nose up'],
   ['Look', 'Right stick · click to recentre'],
-  ['Camera · Map · Photo', '<kbd>Y</kbd> · <kbd>X</kbd> · <kbd>L3</kbd>'],
+  ['Camera · Map', '<kbd>Y</kbd> · <kbd>X</kbd>'],
+  ['Photo mode', '<kbd>L3</kbd> left stick click'],
   ['Pause · Reset', '<kbd>Menu</kbd> · <kbd>View</kbd>'],
 ];
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const KN_TO_MPH = MPH_PER_MPS / KNOTS_PER_MPS;
 /** Two-way choice buttons: on / off. */
 const onOff = (key: string) => `<span class="seg" data-${key}><button data-v="on">on</button><button data-v="off">off</button></span>`;
+
+/** The tabs under the buttons: what to fly, the weather, the keys, the settings. */
+const TABS = [['fly', 'Fly'], ['weather', 'Weather'], ['keys', 'Keys'], ['settings', 'Settings']] as const;
+type Tab = (typeof TABS)[number][0];
 
 const table = (rows: [string, string][]) =>
   `<table class="keys">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
@@ -41,6 +46,8 @@ export class PauseMenu {
   private started = false;
   private shown: 'start' | 'pause' | null = null;
   private padName: string | null | undefined = undefined;
+  /** The open tab: kept between pauses. */
+  private tab: Tab = 'fly';
 
   constructor(
     root: HTMLElement,
@@ -59,27 +66,40 @@ export class PauseMenu {
           <button class="btn" data-reset>Reset flight</button>
           <button class="btn" data-photo title="Freeze the flight, hide the display and fly a camera round to take pictures">Photo mode</button>
         </div>
-        <h2>Fly</h2>
-        <div class="acts" data-acts></div>
-        <div class="wx-head"><h2>Weather</h2><span class="seg" data-wx-preset>${WEATHER_PRESETS.map((p) => `<button data-v="${p.id}">${p.label}</button>`).join('')}</span></div>
-        <div class="settings wx">
-          <span class="wx-range">Wind from
-            <svg class="wx-dial" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12"/><path data-wx-dial d="M0 -7 V7 M-4 2.5 L0 7.5 L4 2.5"/></svg>
-            <input type="range" min="0" max="350" step="10" aria-label="Wind direction, degrees it blows from" data-wx-from><b data-wx-from-out></b></span>
-          <span class="wx-range">Wind speed<input type="range" min="0" max="30" step="1" aria-label="Wind speed, knots" data-wx-speed><b data-wx-speed-out></b></span>
-          <span>Turbulence<span class="seg" data-wx-turb><button data-v="off">off</button><button data-v="light">light</button><button data-v="strong">strong</button></span></span>
-          <span>Thermals${onOff('wx-thermals')}</span>
-          <span title="Beeps faster and higher as you climb: handy for finding thermals">Variometer${onOff('wx-vario')}</span>
+        <div class="tabs" role="tablist" aria-label="Menu" data-tabs>
+          ${TABS.map(([id, label]) => `<button role="tab" id="tab-${id}" aria-controls="panel-${id}" data-tab="${id}">${label}</button>`).join('')}
         </div>
-        <div class="cols"><div><h2>Keyboard</h2>${table(KEYBOARD)}</div><div><h2>Gamepad</h2>${table(GAMEPAD)}</div></div>
-        <div class="settings">
-          <span>Speed<span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span></span>
-          <span>Pitch<span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span></span>
-          <span title="Painted colors are lighter on old graphics cards">Ground<span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span></span>
-          <span title="Trees are heavy on old graphics cards">Trees${onOff('trees')}</span>
-          <span title="Shake with stall buffet and water chop, and bob with g-load">Camera shake${onOff('shake')}</span>
-          <span class="sound">Sound<input type="range" min="0" max="100" step="5" aria-label="Volume" data-volume><span class="seg"><button data-mute aria-pressed="false">mute</button></span></span>
-          <span class="pad" data-pad><i></i><span data-pad-text></span></span>
+        <div class="panels">
+          <section role="tabpanel" id="panel-fly" aria-labelledby="tab-fly" data-panel="fly">
+            <div class="acts" data-acts></div>
+            <p class="about" data-about></p>
+          </section>
+          <section role="tabpanel" id="panel-weather" aria-labelledby="tab-weather" data-panel="weather">
+            <div class="form">
+              <span class="lbl">Preset</span><span class="seg" data-wx-preset>${WEATHER_PRESETS.map((p) => `<button data-v="${p.id}">${p.label}</button>`).join('')}</span>
+              <span class="lbl">Wind from</span><span class="wx-range">
+                <svg class="wx-dial" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12"/><path data-wx-dial d="M0 -7 V7 M-4 2.5 L0 7.5 L4 2.5"/></svg>
+                <input type="range" min="0" max="350" step="10" aria-label="Wind direction, degrees it blows from" data-wx-from><b data-wx-from-out></b></span>
+              <span class="lbl">Wind speed</span><span class="wx-range"><i class="wx-dial-space"></i><input type="range" min="0" max="30" step="1" aria-label="Wind speed, knots" data-wx-speed><b data-wx-speed-out></b></span>
+              <span class="lbl">Turbulence</span><span class="seg" data-wx-turb><button data-v="off">off</button><button data-v="light">light</button><button data-v="strong">strong</button></span>
+              <span class="lbl">Thermals</span>${onOff('wx-thermals')}
+              <span class="lbl">Variometer</span><span class="row">${onOff('wx-vario')}<span class="note">beeps faster and higher as you climb, and shows thermals on the map</span></span>
+            </div>
+          </section>
+          <section role="tabpanel" id="panel-keys" aria-labelledby="tab-keys" data-panel="keys">
+            <div class="cols"><div><h2>Keyboard</h2>${table(KEYBOARD)}</div><div><h2>Gamepad</h2>${table(GAMEPAD)}</div></div>
+          </section>
+          <section role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" data-panel="settings">
+            <div class="form">
+              <span class="lbl">Speed</span><span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span>
+              <span class="lbl">Pitch</span><span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span>
+              <span class="lbl">Ground</span><span class="row"><span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span><span class="note">painted colors are lighter on old graphics cards</span></span>
+              <span class="lbl">Trees</span><span class="row">${onOff('trees')}<span class="note">heavy on old graphics cards</span></span>
+              <span class="lbl">Camera shake</span><span class="row">${onOff('shake')}<span class="note">with stall buffet and water chop, and a bob with g-load</span></span>
+              <span class="lbl">Sound</span><span class="sound"><input type="range" min="0" max="100" step="5" aria-label="Volume" data-volume><span class="seg"><button data-mute aria-pressed="false">mute</button></span></span>
+              <span class="lbl">Gamepad</span><span class="pad" data-pad><i></i><span data-pad-text></span></span>
+            </div>
+          </section>
         </div>
       </div>`;
     root.appendChild(this.el);
@@ -156,7 +176,40 @@ export class PauseMenu {
     this.onOff('[data-wx-thermals]', (on) => (settings.thermals = on));
     this.onOff('[data-wx-vario]', (on) => (settings.vario = on));
     this.onOff('[data-shake]', (on) => (settings.cameraShake = on));
+
+    // Tabs: click, or the arrow keys, Home and End along the tab row (the usual tab keys).
+    const tabs = this.q('[data-tabs]');
+    tabs.addEventListener('click', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab | undefined;
+      if (id) this.showTab(id);
+    });
+    tabs.addEventListener('keydown', (e) => {
+      const ids = TABS.map(([id]) => id);
+      const i = ids.indexOf(this.tab);
+      const next =
+        e.key === 'ArrowRight' ? ids[(i + 1) % ids.length]
+        : e.key === 'ArrowLeft' ? ids[(i + ids.length - 1) % ids.length]
+        : e.key === 'Home' ? ids[0]
+        : e.key === 'End' ? ids[ids.length - 1]
+        : undefined;
+      if (!next) return;
+      e.preventDefault();
+      this.showTab(next);
+      this.q(`[data-tab="${next}"]`).focus();
+    });
+    this.showTab(this.tab);
     this.syncSettings();
+  }
+
+  private showTab(id: Tab): void {
+    this.tab = id;
+    for (const b of this.el.querySelectorAll<HTMLElement>('[data-tab]')) {
+      const on = b.dataset.tab === id;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    // Every panel keeps its place (so the card keeps its height); only the open one shows.
+    for (const p of this.el.querySelectorAll<HTMLElement>('[data-panel]')) p.classList.toggle('off', p.dataset.panel !== id);
   }
 
   /** Call once per frame. */
@@ -199,6 +252,7 @@ export class PauseMenu {
       const b = document.createElement('button');
       b.dataset.id = c.id;
       b.setAttribute('aria-pressed', String(c.id === this.activities.id));
+      b.title = c.about;
       b.textContent = c.label;
       if (c.best) {
         const s = document.createElement('small');
@@ -206,6 +260,7 @@ export class PauseMenu {
         b.appendChild(s);
       }
       box.appendChild(b);
+      if (c.id === this.activities.id) this.q('[data-about]').textContent = c.about;
     }
   }
 

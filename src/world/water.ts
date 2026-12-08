@@ -174,15 +174,31 @@ export class Water {
           '#include <opaque_fragment>',
           /* glsl */ `{
             // Whitecaps: short crests across the wind, coming and going; far off, just a paler lake.
+            // Ground covered by one pixel, m (outside the branch below: derivatives need every pixel).
+            float pixel = length(fwidth(vWaterPos.xz));
             float cover = ${glsl(WHITECAP_MAX)} * smoothstep(${glsl(WHITECAP_FROM)}, ${glsl(WHITECAP_FULL)}, localWind);
-            vec2 wd = uWindToward, wp = vec2(-wd.y, wd.x);
-            vec3 crest = vec3(dot(vWaterPos.xz, wd) / 2.0, dot(vWaterPos.xz, wp) / 5.0, uWaterTime * 0.7);
-            float n = wValue(crest, 5) * 0.7 + wValue(crest * 2.1 + 3.3, 6) * 0.3;
-            float edge = 1.0 - 9.0 * cover;
-            float fleck = cover > 0.0 ? smoothstep(edge - 0.05, edge + 0.02, n) : 0.0;
-            float near = 1.0 - smoothstep(250.0, 1400.0, length(vViewPosition));
-            float foam = mix(cover * 0.5, fleck, near);
-            outgoingLight = mix(outgoingLight, vec3(0.74, 0.77, 0.78), foam);
+            float foam = 0.0;
+            if (cover > 0.0) {
+              vec2 wd = uWindToward, wp = vec2(-wd.y, wd.x);
+              vec2 q = vec2(dot(vWaterPos.xz, wd), dot(vWaterPos.xz, wp)); // along and across the wind, m
+              vec3 crest = vec3(q.x / 2.0, q.y / 5.0, uWaterTime * 0.7);
+              float n = wValue(crest, 5) * 0.7 + wValue(crest * 2.1 + 3.3, 6) * 0.3;
+              float edge = 1.0 - 9.0 * cover;
+              // Lace: fine streaks along the wind break each patch up; where a pixel covers more than
+              // they do, just their mean.
+              float lace = wValue(vec3(q.x / 0.9, q.y / 0.35, uWaterTime * 1.1), 7) * 0.6
+                + wValue(vec3(q.x / 0.35, q.y / 0.2, uWaterTime * 1.7), 8) * 0.4;
+              float detail = 1.0 - smoothstep(0.12, 0.5, pixel);
+              lace = mix(0.55, smoothstep(-0.35, 0.45, lace), detail);
+              // Ragged edges: the lace pushes the crest's outline in and out.
+              n += (lace - 0.55) * 0.16 * detail;
+              // The breaking crest, and the spent foam round it in streaks.
+              float crestFoam = smoothstep(edge, edge + 0.07, n) * mix(0.35, 0.95, lace);
+              float spent = smoothstep(edge - 0.16, edge - 0.01, n) * 0.4 * lace * lace;
+              float near = 1.0 - smoothstep(250.0, 1400.0, length(vViewPosition));
+              foam = mix(cover * 0.5, max(crestFoam, spent), near);
+            }
+            outgoingLight = mix(outgoingLight, vec3(0.7, 0.74, 0.76), foam);
             diffuseColor.a = mix(diffuseColor.a, 1.0, foam);
             // Dev check (window.tfs.world.water.debug): 1 shows the shelter, 2 the local wind (0..15 m/s).
             if (uWaterDebug > 0.5) {
@@ -195,7 +211,7 @@ export class Water {
         ],
       ]);
     };
-    this.material.customProgramCacheKey = () => 'lake-water-v2';
+    this.material.customProgramCacheKey = () => 'lake-water-v3';
     for (const { grid, hole } of grids) {
       for (const lake of lakes) {
         const geometry = lakeGeometry(grid, lake, hole);

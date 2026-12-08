@@ -31,9 +31,9 @@ Pick one on the start or pause screen; Reset (Backspace) starts it again.
 - **Up-lake tour:** four gates and about 18 km from the main basin past Starnes Island and Lago Vista to Pace Bend.
 - **Marina landings:** a long final at each of five marinas, scored out of 100 on sink rate, distance from the mark and attitude.
 
-Best times and scores stay in the browser.
+Best times and scores stay in the browser, and so does the **flight log** on the Fly tab: time aloft, distance flown, landings on the water and the softest one, for this flight and all flights.
 
-The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one.
+The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one. Its Settings tab has a **HUD size** (small for big monitors, large for small laptops).
 
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.

@@ -3,12 +3,13 @@
  * airspeed tape left, altitude tape + climb bar right, heading tape on top, slip ball and an
  * engine strip (throttle, rpm, fuel, trim) at the bottom, plus the stall banner (crashes: crashScreen.ts).
  *
- * Laid out on a 1600×900 frame scaled to fit the window, like the mockup. Tape scales are built
+ * Laid out on a 1600×900 frame scaled to fit the window, like the mockup (the HUD size setting
+ * scales it further: HUD_SCALE below). Tape scales are built
  * once (the altitude scale in chunks) and slid with transforms; text only changes when it differs.
  */
 import type { AircraftState, World } from '../core/contracts';
 import { FEET_PER_METER, KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
-import { settings } from '../core/settings';
+import { onSettingsChange, settings } from '../core/settings';
 
 /** Airspeed bands, knots: stall, top of the normal range, never-exceed. Display only. */
 const BANDS_KN = { vs0: 24, vno: 45, vne: 55 };
@@ -23,6 +24,14 @@ const SLIP_FULL = 0.17;
 
 export const FRAME_W = 1600;
 export const FRAME_H = 900;
+/**
+ * The HUD size setting, as a scale on the fitted frame. The frame always covers the same part of
+ * the window, so a larger HUD has fewer frame pixels across; parts are pinned to its edges or
+ * centre (left: calc(50% ± …)), and keep clear of each other from small to large.
+ */
+export const HUD_SCALE = { small: 0.8, normal: 1, large: 1.15 } as const;
+/** The frame as laid out now: its size in frame pixels and its scale to CSS pixels. */
+export const hudFrame = { width: FRAME_W, height: FRAME_H, scale: 1 };
 
 // Tape geometry (frame pixels).
 const TAPE_H = 360;
@@ -66,7 +75,7 @@ export class GlassHud {
     this.frame = document.createElement('div');
     this.frame.className = 'ghud';
     this.frame.innerHTML = `
-      <svg class="g-svg" data-hdg style="left:500px; top:26px" width="${HDG_W}" height="80">
+      <svg class="g-svg" data-hdg style="left:calc(50% - ${HDG_W / 2}px); top:26px" width="${HDG_W}" height="80">
         <defs><clipPath id="ghHdgClip"><rect width="${HDG_W}" height="${HDG_H}"/></clipPath></defs>
         <rect class="g-bg" width="${HDG_W}" height="${HDG_H}" rx="6"/>
         <g clip-path="url(#ghHdgClip)"><g data-hdg-scale></g></g>
@@ -75,7 +84,7 @@ export class GlassHud {
         <text data-hdg-num x="${HDG_W / 2}" y="${HDG_H + 29}" font-size="22" font-weight="700" text-anchor="middle"></text>
       </svg>
 
-      <svg class="g-svg" style="left:250px; top:260px" width="120" height="${TAPE_H}">
+      <svg class="g-svg" style="left:calc(50% - 550px); top:var(--tape-top)" width="120" height="${TAPE_H}">
         <defs><clipPath id="ghSpdClip"><rect width="${SPD_W + 8}" height="${TAPE_H}"/></clipPath></defs>
         <rect class="g-bg" width="${SPD_W}" height="${TAPE_H}" rx="6"/>
         <g clip-path="url(#ghSpdClip)"><g data-spd-scale></g></g>
@@ -89,7 +98,7 @@ export class GlassHud {
         </g>
       </svg>
 
-      <svg class="g-svg" style="left:1230px; top:260px" width="130" height="${TAPE_H}">
+      <svg class="g-svg" style="left:calc(50% + 430px); top:var(--tape-top)" width="130" height="${TAPE_H}">
         <defs>
           <clipPath id="ghAltClip"><rect x="-8" width="${ALT_W + 8}" height="${TAPE_H}"/></clipPath>
           <pattern id="ghWater" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="8" fill="rgba(103,232,249,.55)"/></pattern>
@@ -107,7 +116,7 @@ export class GlassHud {
         <text x="${ALT_W / 2}" y="${TAPE_H + 30}" font-size="18" text-anchor="middle"><tspan class="g-lbl" style="font-size:14px">AGL </tspan><tspan data-agl></tspan></text>
       </svg>
 
-      <svg class="g-svg" style="left:1372px; top:260px" width="60" height="${TAPE_H}">
+      <svg class="g-svg" style="left:calc(50% + 572px); top:var(--tape-top)" width="60" height="${TAPE_H}">
         <rect class="g-bg" width="16" height="${TAPE_H}" rx="4"/>
         ${[-1000, -500, 0, 500, 1000]
           .map((t) => {
@@ -120,7 +129,7 @@ export class GlassHud {
         <text class="g-lbl" data-vsi-unit x="8" text-anchor="middle" style="font-size:12px">FPM</text>
       </svg>
 
-      <svg class="g-svg" style="left:720px; top:742px" width="160" height="40">
+      <svg class="g-svg" style="left:calc(50% - 80px); top:calc(100% - 158px)" width="160" height="40">
         <rect class="g-bg" y="8" width="160" height="24" rx="12"/>
         <line x1="68" x2="68" y1="8" y2="32" stroke="#fff" stroke-width="2"/>
         <line x1="92" x2="92" y1="8" y2="32" stroke="#fff" stroke-width="2"/>
@@ -146,10 +155,17 @@ export class GlassHud {
     }
     this.buildHeadingScale();
     const fit = () => {
-      const s = Math.min(window.innerWidth / FRAME_W, window.innerHeight / FRAME_H);
-      this.frame.style.transform = `translate(-50%, -50%) scale(${s})`;
+      const k = HUD_SCALE[settings.hudSize];
+      hudFrame.width = FRAME_W / k;
+      hudFrame.height = FRAME_H / k;
+      hudFrame.scale = Math.min(window.innerWidth / FRAME_W, window.innerHeight / FRAME_H) * k;
+      this.frame.style.width = `${hudFrame.width}px`;
+      this.frame.style.height = `${hudFrame.height}px`;
+      this.frame.style.transform = `translate(-50%, -50%) scale(${hudFrame.scale})`;
+      this.frame.classList.toggle('hud-large', settings.hudSize === 'large');
     };
     window.addEventListener('resize', fit);
+    onSettingsChange(fit);
     fit();
   }
 

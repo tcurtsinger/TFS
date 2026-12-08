@@ -65,3 +65,12 @@ export function recordLanding(marinaId: string, score: number): number | undefin
 export function landingBest(marinaId: string): number | undefined {
   return records.landingBest[marinaId];
 }
+
+/** The best landing score at any marina, and where, or undefined before the first. */
+export function bestLandingAnywhere(): { marinaId: string; score: number } | undefined {
+  let best: { marinaId: string; score: number } | undefined;
+  for (const [marinaId, score] of Object.entries(records.landingBest)) {
+    if (!best || score > best.score) best = { marinaId, score };
+  }
+  return best;
+}

@@ -6,7 +6,7 @@
  */
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { Aircraft, World } from '../core/contracts';
-import { FRAME_H, FRAME_W } from './glassHud';
+import { hudFrame } from './glassHud';
 
 /** How far ahead to look for the surface, and the step, m. */
 const REACH = 3_000;
@@ -67,9 +67,9 @@ export class FlightPathMarker {
       _p.project(this.camera);
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const k = Math.min(w / FRAME_W, h / FRAME_H);
-      const fx = FRAME_W / 2 + (_p.x * w) / 2 / k;
-      const fy = FRAME_H / 2 - (_p.y * h) / 2 / k;
+      const k = hudFrame.scale;
+      const fx = hudFrame.width / 2 + (_p.x * w) / 2 / k;
+      const fy = hudFrame.height / 2 - (_p.y * h) / 2 / k;
       visible = _p.z < 1 && Math.abs(_p.x) < 1 && Math.abs(_p.y) < 1;
       if (visible) this.el.style.transform = `translate(${fx.toFixed(1)}px, ${fy.toFixed(1)}px)`;
     }

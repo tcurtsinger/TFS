@@ -70,7 +70,11 @@
 .ghud {
   position: absolute; left: 50%; top: 50%; width: 1600px; height: 900px;
   transform-origin: center; color: #fff; pointer-events: none;
+  /* The tapes: centred on the frame, but no higher than just under the map inset. */
+  --tape-min: 260px; --tape-top: max(var(--tape-min), calc(50% - 190px));
 }
+/* Large: the tapes come close enough in to sit under the inset; keep their labels clear of it. */
+.ghud.hud-large { --tape-min: 282px; }
 .ghud .g-svg { position: absolute; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.65)); }
 .ghud text { font-family: var(--num-font); fill: #fff; }
 .ghud .g-bg { fill: rgba(8, 16, 26, 0.34); stroke: rgba(255, 255, 255, 0.35); stroke-width: 1; }
@@ -108,7 +112,7 @@
 .ghud .g-banner small { font: 500 15px/1.2 var(--ui-font); letter-spacing: 0; opacity: 0.9; }
 .ghud .g-banner kbd { font: 600 12px/1 var(--ui-font); padding: 2px 6px; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 4px; }
 .ghud .g-banner.on { display: flex; }
-.ghud .g-stall { top: 300px; background: rgba(225, 29, 72, 0.88); animation: g-pulse 0.6s ease-in-out infinite alternate; }
+.ghud .g-stall { top: calc(50% - 150px); background: rgba(225, 29, 72, 0.88); animation: g-pulse 0.6s ease-in-out infinite alternate; }
 @keyframes g-pulse { from { opacity: 1; } to { opacity: 0.55; } }
 
 /* ---- crash screen ---- */
@@ -146,7 +150,7 @@
   border: 1px solid rgba(255, 255, 255, 0.35); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); opacity: 0.94;
 }
 .ghud .map-full {
-  position: absolute; left: 430px; top: 112px; display: none; padding: 10px; border-radius: 18px;
+  position: absolute; left: calc(50% - 370px); top: max(16px, calc(50% - 338px)); display: none; padding: 10px; border-radius: 18px;
   background: rgba(15, 22, 32, 0.88); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
 }
 .ghud .map-full.on { display: block; }
@@ -170,6 +174,8 @@
   font: 500 15px/1.35 var(--ui-font); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 .ghud .act-card.on { display: block; }
+/* Large: the heading tape reaches the card's left edge, so the card sits just under it. */
+.ghud.hud-large .act-card { top: 112px; }
 .ghud .act-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
 .ghud .act-title { font: 700 13px/1 var(--ui-font); letter-spacing: 0.12em; text-transform: uppercase; color: #fbbf24; }
 .ghud .act-timer { font: 700 20px/1 var(--num-font); }
@@ -217,3 +223,11 @@
   opacity: 0; transition: opacity 0.6s;
 }
 .photo-hint.on { opacity: 1; transition: opacity 0.15s; }
+
+/* ---- flight log (Fly tab) ---- */
+.menu .log { margin-top: 18px; }
+.menu .log .note { margin: 8px 0 0; }
+.menu .log-table { border-collapse: collapse; font-size: 14px; }
+.menu .log-table th { padding: 0 0 6px 28px; font: 600 11px/1 var(--ui-font); letter-spacing: 0.1em; text-transform: uppercase; color: #8696a8; text-align: right; }
+.menu .log-table td { padding: 3px 0 3px 28px; text-align: right; font: 600 14px/1.2 var(--num-font); color: #e5edf5; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.menu .log-table td:first-child { padding-left: 0; text-align: left; font: 400 14px/1.2 var(--ui-font); color: #94a3b8; }

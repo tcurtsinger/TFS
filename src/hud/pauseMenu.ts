@@ -74,6 +74,7 @@ export class PauseMenu {
           <span>Speed<span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span></span>
           <span>Pitch<span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span></span>
           <span title="Painted colors are lighter on old graphics cards">Ground<span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span></span>
+          <span title="Shake with stall buffet and water chop, and bob with g-load">Camera shake${onOff('shake')}</span>
           <span class="sound">Sound<input type="range" min="0" max="100" step="5" aria-label="Volume" data-volume><span class="seg"><button data-mute aria-pressed="false">mute</button></span></span>
           <span class="pad" data-pad><i></i><span data-pad-text></span></span>
         </div>
@@ -143,6 +144,7 @@ export class PauseMenu {
     });
     this.onOff('[data-wx-thermals]', (on) => (settings.thermals = on));
     this.onOff('[data-wx-vario]', (on) => (settings.vario = on));
+    this.onOff('[data-shake]', (on) => (settings.cameraShake = on));
     this.syncSettings();
   }
 
@@ -224,6 +226,7 @@ export class PauseMenu {
     this.pressed('[data-wx-turb]', settings.turbulence);
     this.pressed('[data-wx-thermals]', settings.thermals ? 'on' : 'off');
     this.pressed('[data-wx-vario]', settings.vario ? 'on' : 'off');
+    this.pressed('[data-shake]', settings.cameraShake ? 'on' : 'off');
   }
 
   /** Wire an on/off pair of buttons to a boolean setting. */

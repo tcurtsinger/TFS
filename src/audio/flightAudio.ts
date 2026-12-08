@@ -1,15 +1,20 @@
 /**
  * All game sound, synthesized with Web Audio (no audio files): a two-stroke engine and prop, wind
- * over the open frame, hull hiss and splashes on the lake, the stall horn, a crash, and an optional
- * variometer. Follows the volume/mute settings. Browsers only start audio after a click or key, so
+ * over the open frame, hull hiss and splashes on the lake, an airframe rumble in the buffet, the stall
+ * horn, a crash, and an optional variometer. Follows the volume/mute settings. Browsers only start audio after a click or key, so
  * the context is created on the first pointerdown/keydown (the "Start flying" click counts).
  */
 import type { Aircraft } from '../core/contracts';
 import { effectiveVolume, onSettingsChange, settings } from '../core/settings';
-import { engineSound, splashGain, varioSound, waterSound, windSound } from './soundParams';
+import { buffetSound, engineSound, splashGain, varioSound, waterSound, windSound } from './soundParams';
 
 /** Seconds for parameters to glide to new values (no clicks). */
 const GLIDE = 0.08;
+/**
+ * The rumble's band (~100 Hz wide) holds a small share of white noise's power, about 1/17 of its
+ * level, against ~1/4 for the wider wind band: this brings a full buffet to roughly the engine's level / 5.
+ */
+const RUMBLE_MAKEUP = 4;
 
 interface Graph {
   ctx: AudioContext;
@@ -24,6 +29,9 @@ interface Graph {
   windFilter: BiquadFilterNode;
   windGain: GainNode;
   waterGain: GainNode;
+  rumbleFilter: BiquadFilterNode;
+  rumbleShake: OscillatorNode;
+  rumbleGain: GainNode;
   stallGain: GainNode;
   varioOsc: OscillatorNode;
   varioGain: GainNode;
@@ -75,6 +83,11 @@ export class FlightAudio {
     g.windGain.gain.setTargetAtTime(w.gain, t, GLIDE);
     g.waterGain.gain.setTargetAtTime(waterSound(s), t, GLIDE);
 
+    const b = buffetSound(s);
+    g.rumbleFilter.frequency.setTargetAtTime(b.freq, t, GLIDE);
+    g.rumbleShake.frequency.setTargetAtTime(b.rate, t, GLIDE);
+    g.rumbleGain.gain.setTargetAtTime(b.gain * RUMBLE_MAKEUP, t, 0.05);
+
     // Stall horn: a pulsing buzz while the warning is on.
     this.stallPhase = s.stallWarning ? (this.stallPhase + dt * 4) % 1 : 0;
     g.stallGain.gain.setTargetAtTime(s.stallWarning && this.stallPhase < 0.6 ? 0.18 : 0, t, 0.01);
@@ -110,6 +123,7 @@ export class FlightAudio {
       engineGain: g.engineGain.gain.value,
       windGain: g.windGain.gain.value,
       waterGain: g.waterGain.gain.value,
+      rumbleGain: g.rumbleGain.gain.value,
       stallGain: g.stallGain.gain.value,
     };
   }
@@ -199,6 +213,22 @@ export class FlightAudio {
     waterGain.gain.value = 0;
     noiseSource().connect(waterFilter).connect(waterGain).connect(master);
 
+    // Buffet rumble: low band-passed noise, shaken by a slow sine (tremolo between 0 and 1).
+    const rumbleFilter = ctx.createBiquadFilter();
+    rumbleFilter.type = 'bandpass';
+    rumbleFilter.Q.value = 1.2;
+    const rumbleShaken = ctx.createGain();
+    rumbleShaken.gain.value = 0.5;
+    const rumbleShake = ctx.createOscillator();
+    rumbleShake.type = 'sine';
+    const shakeDepth = ctx.createGain();
+    shakeDepth.gain.value = 0.5;
+    rumbleShake.connect(shakeDepth).connect(rumbleShaken.gain);
+    rumbleShake.start();
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0;
+    noiseSource().connect(rumbleFilter).connect(rumbleShaken).connect(rumbleGain).connect(master);
+
     // Stall horn: two square waves a little apart (a buzzy horn).
     const stallGain = ctx.createGain();
     stallGain.gain.value = 0;
@@ -224,7 +254,7 @@ export class FlightAudio {
 
     this.g = {
       ctx, master, noise, engineSaw, engineSub, engineFilter, engineGain, propOsc, propGain,
-      windFilter, windGain, waterGain, stallGain, varioOsc, varioGain,
+      windFilter, windGain, waterGain, rumbleFilter, rumbleShake, rumbleGain, stallGain, varioOsc, varioGain,
     };
   }
 

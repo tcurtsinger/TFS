@@ -3,7 +3,7 @@
  * Picking one goes through the reset action, so the throttle and trim reset with the aircraft.
  */
 import type { Scene } from 'three';
-import type { Aircraft, World } from '../core/contracts';
+import type { Aircraft, Weather, World } from '../core/contracts';
 import { LANDMARKS } from '../core/landmarks';
 import type { Activity, ActivityStatus } from './activity';
 import { bestLandingText, LandingChallenge } from './landingChallenge';
@@ -24,6 +24,7 @@ export class Activities {
     private readonly scene: Scene,
     private readonly world: World,
     private readonly aircraft: Aircraft,
+    private readonly weather: Weather,
   ) {}
 
   get id(): string {
@@ -52,7 +53,7 @@ export class Activities {
     this.current?.dispose();
     this.current = null;
     if (id === 'tour') this.current = new ScenicTour(this.scene, this.world);
-    else if (id.startsWith('landing:')) this.current = new LandingChallenge(this.scene, this.world, id.slice('landing:'.length));
+    else if (id.startsWith('landing:')) this.current = new LandingChallenge(this.scene, this.world, this.weather, id.slice('landing:'.length));
   }
 
   /** The next marina's challenge after the current one (wraps), for "Next marina". */
@@ -64,8 +65,9 @@ export class Activities {
 
   /** Back to the start of the activity (or the default start in free flight). */
   restart(): void {
-    this.aircraft.reset(this.world, this.current?.start);
+    // begin() first: a landing picks its direction from the wind now, which moves the start.
     this.current?.begin();
+    this.aircraft.reset(this.world, this.current?.start);
   }
 
   update(dt: number, paused: boolean): void {

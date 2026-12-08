@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import type { AircraftState } from '../core/contracts';
-import { engineSound, splashGain, varioSound, waterSound, windSound } from './soundParams';
+import { buffetSound, engineSound, splashGain, varioSound, waterSound, windSound } from './soundParams';
 
 function state(o: Partial<AircraftState> = {}): AircraftState {
   return {
@@ -55,5 +55,17 @@ describe('sound parameters', () => {
     expect(weak.on && strong.on).toBe(true);
     expect(strong.freq).toBeGreaterThan(weak.freq);
     expect(strong.rate).toBeGreaterThan(weak.rate);
+  });
+
+  it('rumbles with the buffet: silent when smooth or crashed, louder, higher and faster as it grows', () => {
+    expect(buffetSound(state({ buffet: 0 })).gain).toBe(0);
+    expect(buffetSound(state({ buffet: 1, crashed: true })).gain).toBe(0);
+    const chop = buffetSound(state({ buffet: 0.3 }));
+    const stall = buffetSound(state({ buffet: 1 }));
+    expect(stall.gain).toBeGreaterThan(chop.gain * 4);
+    expect(stall.gain).toBeLessThanOrEqual(0.5);
+    expect(stall.freq).toBeGreaterThan(chop.freq);
+    expect(stall.rate).toBeGreaterThan(chop.rate);
+    expect(buffetSound(state({ buffet: 3 })).gain).toBe(stall.gain);
   });
 });

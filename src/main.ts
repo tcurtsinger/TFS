@@ -33,10 +33,10 @@ const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
 const input = new GameInput(renderer.domElement);
-const activities = new Activities(scene, world, aircraft);
 // Wind, gusts and thermals follow the pause-screen settings.
 const weather = new LakeWeather(world, settings);
 onSettingsChange((s) => weather.configure(s));
+const activities = new Activities(scene, world, aircraft, weather);
 // Aerial photos or painted ground, from the pause screen.
 world.setGroundLook(settings.ground);
 onSettingsChange((s) => world.setGroundLook(s.ground));
@@ -92,7 +92,7 @@ startLoop({
   render(alpha, dt) {
     ctx.aircraft.interpolate(paused ? 1 : alpha);
     activities.update(dt, paused);
-    ctx.cameraRig.update(dt, ctx.aircraft);
+    ctx.cameraRig.update(dt, ctx.aircraft, paused);
     ctx.world.update(dt, ctx.cameraRig.camera);
     audio.update(ctx.aircraft, paused, dt);
     spray.update(dt, ctx.aircraft, ctx.world, paused);

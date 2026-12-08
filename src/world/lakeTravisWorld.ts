@@ -111,6 +111,10 @@ export class LakeTravisWorld implements World {
     return this.waterLevelAt(x, z) !== null;
   }
 
+  structureAt(x: number, z: number): string | null {
+    return this.terrain.structureAt(x, z);
+  }
+
   /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */
   setGroundLook(look: 'photos' | 'painted'): void {
     this.ground.setPhotos(look === 'photos');

@@ -15,6 +15,8 @@ export interface Settings {
   thermals: boolean;
   /** Variometer beeps when climbing (helps find thermals). */
   vario: boolean;
+  /** Cameras shake with stall buffet and water chop, and bob with g-load. */
+  cameraShake: boolean;
   /** Ground look: aerial photos, or the painted colors (lighter on old graphics cards). */
   ground: 'photos' | 'painted';
 }
@@ -31,6 +33,7 @@ const DEFAULTS: Settings = {
   turbulence: 'light',
   thermals: true,
   vario: false,
+  cameraShake: true,
   ground: 'photos',
 };
 
@@ -56,6 +59,7 @@ function sanitize(s: Settings): Settings {
     turbulence: s.turbulence === 'off' || s.turbulence === 'strong' ? s.turbulence : 'light',
     thermals: s.thermals !== false,
     vario: s.vario === true,
+    cameraShake: s.cameraShake !== false,
     ground: s.ground === 'painted' ? 'painted' : 'photos',
   };
 }

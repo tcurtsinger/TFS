@@ -396,7 +396,10 @@ export class FloatUltralight implements Aircraft {
       _pWorld.set(sp.x, sp.y, sp.z).applyQuaternion(s.quaternion).add(s.position);
       const water = world.waterLevelAt(_pWorld.x, _pWorld.z);
       const ground = world.heightAt(_pWorld.x, _pWorld.z);
-      if (_pWorld.y < ground) return this.crash(world, `The ${sp.name} hit the ground`);
+      if (_pWorld.y < ground) {
+        const built = world.structureAt?.(_pWorld.x, _pWorld.z);
+        return this.crash(world, `The ${sp.name} hit ${built ?? 'the ground'}`);
+      }
       if (water !== null && _pWorld.y < water) return this.crash(world, `The ${sp.name} hit the water`);
     }
 
@@ -438,7 +441,10 @@ export class FloatUltralight implements Aircraft {
       } else if (_pWorld.y < ground) {
         // --- On dry land: floats only survive a slow slide ---
         const depth = ground - _pWorld.y;
-        if (s.velocity.length() > lim.landSpeed) return this.crash(world, 'Floats hit dry land');
+        if (s.velocity.length() > lim.landSpeed) {
+          const built = world.structureAt?.(_pWorld.x, _pWorld.z);
+          return this.crash(world, built ? `The floats hit ${built}` : 'Floats hit dry land');
+        }
         c.wet = true;
         anyContact = true;
         _tmp.y += 20_000 * depth - 2_000 * Math.min(0, _vPoint.y);

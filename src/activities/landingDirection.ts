@@ -1,0 +1,82 @@
+/**
+ * Which way to land at a marina: the clear direction closest to into the wind. Each marina's spot
+ * has a heading along its channel; the candidates are that heading and its reverse, each swung up
+ * to ±30°. A candidate counts when there's open lake under the touchdown zone and the run ahead,
+ * and the final approach clears the hills.
+ */
+import type { World } from '../core/contracts';
+
+/** Open water needed along the line: from before the mark to the end of the run, m. */
+const BEFORE = 150;
+const AFTER = 400;
+/** And this wide each side, over the touchdown zone (to ZONE_END past the mark), m. */
+const HALF_WIDTH = 15;
+const ZONE_END = 100;
+/** The approach line (from the start, down to the lake at the mark) must clear the ground by this, m. */
+const APPROACH_CLEARANCE = 15;
+/** Candidate swing either side of the marina's heading and its reverse, and the step, degrees. */
+const SWING_DEG = 30;
+const STEP_DEG = 5;
+/** Below this wind, m/s (~3 kn), keep the marina's own heading. */
+export const CALM_WIND = 1.5;
+
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+const wrap = (a: number) => ((a % TAU) + TAU) % TAU;
+/** Size of the angle between two headings, 0..π. */
+export const headingGap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+type Surface = Pick<World, 'heightAt' | 'waterLevelAt'>;
+
+export interface Approach {
+  /** Start this far before the mark, m, and this high above the lake, m. */
+  distance: number;
+  height: number;
+}
+
+/** Can you land at (x, z) heading this way: open lake under the touchdown and run, hills cleared? */
+export function landingClear(world: Surface, x: number, z: number, heading: number, level: number, approach: Approach): boolean {
+  const fx = Math.sin(heading);
+  const fz = -Math.cos(heading);
+  // Right of the heading: (cos h, sin h).
+  const rx = Math.cos(heading);
+  const rz = Math.sin(heading);
+  for (let d = -BEFORE; d <= AFTER; d += 10) {
+    for (const w of d <= ZONE_END ? [-HALF_WIDTH, 0, HALF_WIDTH] : [0]) {
+      const lake = world.waterLevelAt(x + fx * d + rx * w, z + fz * d + rz * w);
+      if (lake === null || Math.abs(lake - level) > 0.5) return false;
+    }
+  }
+  for (let d = BEFORE; d <= approach.distance; d += 25) {
+    const glide = level + (approach.height * d) / approach.distance;
+    if (world.heightAt(x - fx * d, z - fz * d) > glide - APPROACH_CLEARANCE) return false;
+  }
+  return true;
+}
+
+/**
+ * The landing heading (compass rad) for this wind: the clear candidate nearest to the direction the
+ * wind comes from. In a calm, or if no candidate is clear, the marina's own heading.
+ */
+export function landingHeading(
+  world: Surface,
+  spot: { x: number; z: number; heading: number },
+  level: number,
+  wind: { from: number; speed: number },
+  approach: Approach,
+): number {
+  if (wind.speed < CALM_WIND) return spot.heading;
+  let best = spot.heading;
+  let bestCost = Infinity;
+  for (const base of [spot.heading, spot.heading + Math.PI]) {
+    for (let k = -SWING_DEG; k <= SWING_DEG; k += STEP_DEG) {
+      const h = wrap(base + k * DEG);
+      // Ties go to the straighter line along the channel.
+      const cost = headingGap(h, wind.from) + Math.abs(k) * 1e-4;
+      if (cost >= bestCost || !landingClear(world, spot.x, spot.z, h, level, approach)) continue;
+      best = h;
+      bestCost = cost;
+    }
+  }
+  return best;
+}

@@ -9,6 +9,7 @@
  */
 import type { AircraftState, World } from '../core/contracts';
 import { LANDMARKS, type LandmarkKind, type PlacedLandmark } from '../core/landmarks';
+import { placeLabel, type Box } from './mapLabels';
 
 /** Meters per pixel of the base picture. */
 const BASE_M_PER_PX = 25;
@@ -30,6 +31,8 @@ const WATER_DEEP = [28, 82, 104];
 const LAND_LOW = [190, 178, 136];
 const LAND_HIGH = [104, 124, 80];
 
+/** Names placed first get the best spots: marinas (the landing challenges), then the dam, island, parks, towns. */
+const LABEL_ORDER: Record<LandmarkKind, number> = { marina: 0, dam: 1, island: 2, park: 3, town: 4 };
 const KIND_COLOR: Record<LandmarkKind, string> = {
   dam: '#e5e7eb',
   marina: '#fbbf24',
@@ -164,28 +167,34 @@ export class MovingMap {
       g.stroke();
     }
 
-    // Landmarks.
-    g.font = `600 ${(full ? 13 : 11) * BACKING}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    // Landmarks: all the markers, then each name where it overlaps nothing, marinas first.
+    const fontPx = (full ? 13 : 11) * BACKING;
+    g.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
     g.textBaseline = 'middle';
     // Round joins: mitred outlines spike above sharp letters like M and W.
     g.lineJoin = 'round';
+    const taken: Box[] = [];
+    const named: { l: PlacedLandmark; x: number; y: number }[] = [];
+    const r = 6 * BACKING;
     for (const l of LANDMARKS) {
       const x = toX(l.x), y = toY(l.z);
       if (x < -50 || y < -50 || x > c.width + 50 || y > c.height + 50) continue;
       marker(g, l, x, y);
-      if (full || l.kind !== 'town') {
-        g.lineWidth = 3 * BACKING;
-        g.strokeStyle = 'rgba(8, 16, 26, 0.85)';
-        g.fillStyle = '#fff';
-        // Name to the right of the marker, or to the left when it would run off the edge.
-        const flip = x + 8 * BACKING + g.measureText(l.name).width > c.width - 4 * BACKING;
-        const tx = flip ? x - 8 * BACKING : x + 8 * BACKING;
-        g.textAlign = flip ? 'right' : 'left';
-        g.strokeText(l.name, tx, y);
-        g.fillText(l.name, tx, y);
-        g.textAlign = 'left';
-      }
+      taken.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+      if (full || l.kind !== 'town') named.push({ l, x, y });
     }
+    named.sort((a, b) => LABEL_ORDER[a.l.kind] - LABEL_ORDER[b.l.kind]);
+    g.lineWidth = 3 * BACKING;
+    g.strokeStyle = 'rgba(8, 16, 26, 0.85)';
+    g.fillStyle = '#fff';
+    for (const { l, x, y } of named) {
+      const spot = placeLabel(x, y, g.measureText(l.name).width, fontPx, taken, c.width, c.height, 8 * BACKING, 1.5 * BACKING);
+      taken.push(spot.box);
+      g.textAlign = spot.align;
+      g.strokeText(l.name, spot.x, spot.y);
+      g.fillText(l.name, spot.x, spot.y);
+    }
+    g.textAlign = 'left';
 
     // Route, next point and landing spot of the active tour or challenge, over the labels.
     const o = this.overlay;

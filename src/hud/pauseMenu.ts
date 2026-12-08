@@ -13,6 +13,7 @@ const KEYBOARD: [string, string][] = [
   ['Throttle', '<kbd>R</kbd> more <kbd>F</kbd> less'],
   ['Pitch trim', '<kbd>T</kbd> nose down <kbd>G</kbd> nose up'],
   ['Camera', '<kbd>C</kbd> change · drag to look · scroll to zoom'],
+  ['Map', '<kbd>M</kbd> full map'],
   ['Pause · Reset', '<kbd>Esc</kbd> or <kbd>P</kbd> · <kbd>⌫</kbd>'],
 ];
 const GAMEPAD: [string, string][] = [
@@ -21,7 +22,7 @@ const GAMEPAD: [string, string][] = [
   ['Throttle', '<kbd>RB</kbd> more <kbd>LB</kbd> less'],
   ['Pitch trim', 'D-pad <kbd>↑</kbd> nose down <kbd>↓</kbd> nose up'],
   ['Look', 'Right stick · click to recentre'],
-  ['Camera', '<kbd>Y</kbd>'],
+  ['Camera · Map', '<kbd>Y</kbd> · <kbd>X</kbd>'],
   ['Pause · Reset', '<kbd>Menu</kbd> · <kbd>View</kbd>'],
 ];
 const table = (rows: [string, string][]) =>

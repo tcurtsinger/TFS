@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Matrix4, Vector3, type InstancedMesh, type MeshLambertMaterial } from 'three';
-
-const _m = new Matrix4();
 import { GRAPHICS } from '../core/graphics';
 import type { GroundPhotos } from './photos';
 import {
   CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, canopyCover, crownGeometry, farShare, instanceTint, isCanopy, placeTrees,
   type TileInput,
 } from './trees';
+
+const _m = new Matrix4();
 
 /** Canopy limits of the NAIP photos (tools/bake-imagery/naip.mjs NAIP_CANOPY). */
 const NAIP = { lum: 105, dark: 80 };

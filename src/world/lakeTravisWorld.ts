@@ -161,6 +161,7 @@ export class LakeTravisWorld implements World {
   /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */
   setGroundLook(look: 'photos' | 'painted'): void {
     this.ground.setPhotos(look === 'photos');
+    this.buildings?.setPhotos(look === 'photos');
   }
 
   /** Show or hide the trees (they stop updating while hidden). */

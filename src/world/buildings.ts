@@ -270,6 +270,8 @@ export class Buildings {
   private readonly meshes = new Map<number, TileMesh>();
   private building: { tile: number; next: number; builder: TileBuilder } | null = null;
   private readonly material: MeshLambertMaterial;
+  private readonly photosOn: { value: number };
+  private readonly hasPhotos: boolean;
   /** The photo tile grid the buildings are grouped on. */
   private readonly tiles: BuildingIndex['grid'];
 
@@ -293,7 +295,13 @@ export class Buildings {
       return out;
     });
     this.grid = buildGrid(this.all, grid.minX, grid.minZ, Math.ceil((grid.nx * grid.size) / CELL), Math.ceil((grid.nz * grid.size) / CELL));
-    this.material = buildingMaterial(photos);
+    ({ material: this.material, usePhotos: this.photosOn } = buildingMaterial(photos));
+    this.hasPhotos = photos !== null;
+  }
+
+  /** Roofs from the aerial photos, or the painted roof colors (follows the ground's look). */
+  setPhotos(on: boolean): void {
+    this.photosOn.value = this.hasPhotos && on ? 1 : 0;
   }
 
   /** Buildings standing in the detailed area. */
@@ -403,7 +411,7 @@ function buildGrid(all: Building[], minX: number, minZ: number, nx: number, nz: 
  * shows it (vertex color where there's no photo), and the walls' from the vertex color; past
  * RADIUS − FADE, buildings sink into the ground.
  */
-function buildingMaterial(photos: GroundPhotos | null): MeshLambertMaterial {
+function buildingMaterial(photos: GroundPhotos | null): { material: MeshLambertMaterial; usePhotos: { value: number } } {
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.name = 'buildings';
   const uniforms = { ...photoUniforms(photos), buildingRange: { value: new Vector2(RADIUS - FADE, RADIUS) } };
@@ -444,7 +452,10 @@ function buildingMaterial(photos: GroundPhotos | null): MeshLambertMaterial {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.15, 0.19), mix(win, 0.16, far) * 0.85);
         }
         #ifdef GROUND_PHOTOS
-        if (usePhotos > 0.5 && vRoof > 0.5) diffuseColor.rgb = groundPhoto(vBuildingPos.xz);
+        // Sampled outside the roof test: groundPhoto takes screen derivatives, which need every
+        // pixel of a 2x2 quad to run it, and roofs and walls can share a quad.
+        vec3 roofPhoto = groundPhoto(vBuildingPos.xz);
+        if (usePhotos > 0.5 && vRoof > 0.5) diffuseColor.rgb = roofPhoto;
         #endif`,
       )
       // Roofs show the photo as the ground does; walls are lit as usual.
@@ -452,7 +463,7 @@ function buildingMaterial(photos: GroundPhotos | null): MeshLambertMaterial {
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
   };
   material.customProgramCacheKey = () => (photos ? 'buildings-photos-v2' : 'buildings-v1');
-  return material;
+  return { material, usePhotos: uniforms.usePhotos };
 }
 
 function hash(a: number, b: number): number {

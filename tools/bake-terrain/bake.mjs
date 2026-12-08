@@ -340,8 +340,9 @@ function damToeGeo(fraction) {
 /**
  * Clear the smeared dam out of the data: on its lake side down to just under the lake, so the fill
  * reaches the dam's face, and under its downstream face down to below that face (and out of the
- * lake), so the modeled concrete isn't buried in ground or water. `lakeTop`: the highest ground the
- * lake's fill takes.
+ * lake), so the modeled concrete isn't buried in ground or water. Not below the ground just past
+ * its foot, though: there the face runs into the gorge floor instead of a trench. `lakeTop`: the
+ * highest ground the lake's fill takes.
  */
 function clearDamFace(grid, h, water, level, side, lakeTop) {
   const dam = damShape(MANSFIELD_DAM, geoToWorld);
@@ -357,15 +358,18 @@ function clearDamFace(grid, h, water, level, side, lakeTop) {
       const x = grid.minX + i * grid.cell, z = grid.minZ + j * grid.cell;
       const { inside, offset, normal } = damOffset(dam, x, z);
       if (!inside) continue;
+      /** Ground straight out from the dam at offset `to`, or `missing` off the grid. */
+      const groundAt = (to, missing) => {
+        const fi = Math.round(i + (normal.x * (to - offset)) / grid.cell), fj = Math.round(j + (normal.z * (to - offset)) / grid.cell);
+        return fi >= 0 && fj >= 0 && fi < grid.nx && fj < grid.nz ? h[fj * grid.nx + fi] : missing;
+      };
       if (side === 'lake side') {
         // Under the crest too, a cell past it: a ground triangle reaching under the dam stays low.
         if (offset >= crestWidth + grid.cell || offset <= -DAM_FACE_STRIP) continue;
-        const out = -DAM_FACE_STRIP - grid.cell - offset; // to just past the strip
-        const fi = Math.round(i + (normal.x * out) / grid.cell), fj = Math.round(j + (normal.z * out) / grid.cell);
-        const beyond = fi >= 0 && fj >= 0 && fi < grid.nx && fj < grid.nz ? h[fj * grid.nx + fi] : Infinity;
-        if (beyond <= lakeTop) h[k] = Math.min(h[k], level - 1);
+        if (groundAt(-DAM_FACE_STRIP - grid.cell, Infinity) <= lakeTop) h[k] = Math.min(h[k], level - 1);
       } else if (offset >= 0 && offset <= toe) {
-        h[k] = Math.min(h[k], faceAt(offset) - DAM_FACE_CLEARANCE);
+        const floor = groundAt(toe + grid.cell, -Infinity);
+        h[k] = Math.min(h[k], Math.max(faceAt(offset) - DAM_FACE_CLEARANCE, floor));
         water[k] = 0; // smeared dam cells the lake fill took are dry ground under the dam
       }
     }

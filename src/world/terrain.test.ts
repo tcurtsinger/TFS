@@ -155,14 +155,23 @@ describe('baked Lake Travis terrain', async () => {
       }
     });
 
-    it('shows its downstream face above the ground in the gorge', () => {
-      for (const f of along.filter((f) => f >= 0.2 && f <= 0.8)) {
-        for (const o of [crestWidth + 5, 30, 45, 60]) {
+    it('shows its downstream face above the ground, most of it over the gorge', () => {
+      for (const f of along.filter((f) => f >= 0.15 && f <= 0.85)) {
+        // Over the gorge (the north half) the face shows down to ~175 m; south of it, the ground
+        // below the dam is a high bench (the switchyard) and only the upper face shows.
+        for (const o of f <= 0.45 ? [crestWidth + 5, 25, 40, 50] : [crestWidth + 5, 25]) {
           const p = onDam(f, o);
           expect(terrain.core.heightAt(p.x, p.z), `${f.toFixed(2)} ${o}`).toBeLessThan(face(o));
           expect(terrain.heightAt(p.x, p.z)).toBeCloseTo(face(o), 3);
           expect(terrain.waterLevelAt(p.x, p.z)).toBeNull();
         }
+      }
+    });
+
+    it('has no trench along its foot', () => {
+      for (const f of along.filter((f) => f < 0.4 || f > 0.5)) { // not the spillway channel
+        const foot = onDam(f, toe - 4), past = onDam(f, toe + 20);
+        expect(terrain.core.heightAt(foot.x, foot.z), f.toFixed(2)).toBeGreaterThan(terrain.core.heightAt(past.x, past.z) - 10);
       }
     });
 

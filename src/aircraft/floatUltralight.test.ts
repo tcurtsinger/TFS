@@ -218,6 +218,26 @@ describe('FloatUltralight on the water', () => {
     a.state.velocity.copy(new Vector3(20, 0, 0));
     fly(a, w, 30, controls({ throttle: 0.7 }));
     expect(a.state.crashed).toBe(true);
+    expect(a.state.crashReason).not.toMatch(/Dam/);
+  });
+
+  it('names a built structure it hits', () => {
+    class DamWorld extends TestWorld {
+      structureAt(x: number, z: number): string | null {
+        return this.heightAt(x, z) > 196 ? 'Test Dam' : null;
+      }
+    }
+    const w = new DamWorld();
+    const a = new FloatUltralight(w);
+    // Into the wall at structure height, then sliding fast along its top on the floats.
+    a.placeAt(w, 4_700, 0, Math.PI / 2, 230);
+    a.state.velocity.copy(new Vector3(20, 0, 0));
+    fly(a, w, 30, controls({ throttle: 0.7 }));
+    expect(a.state.crashReason).toMatch(/ hit Test Dam$/);
+    a.placeAt(w, 5_100, 0, Math.PI / 2);
+    a.state.velocity.copy(new Vector3(15, 0, 0));
+    fly(a, w, 1, controls({ throttle: 0.7 }));
+    expect(a.state.crashReason).toBe('The floats hit Test Dam');
   });
 });
 

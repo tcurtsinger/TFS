@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "source": "AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium; USGS 3DEP/NED, SRTM and others)",
+  "origin": {
+    "lat": 30.392,
+    "lon": -97.907
+  },
+  "heightScale": 0.01,
+  "heightOffset": 0,
+  "lakes": [
+    {
+      "id": 1,
+      "name": "Lake Travis",
+      "level": 196.23,
+      "fullPool": 207.57
+    },
+    {
+      "id": 2,
+      "name": "Lake Austin",
+      "level": 147.28
+    }
+  ],
+  "grids": {
+    "core": {
+      "minX": -15360,
+      "minZ": -12288,
+      "cell": 16,
+      "nx": 1281,
+      "nz": 1153,
+      "zoom": 13,
+      "minHeight": 134.68,
+      "maxHeight": 377.46,
+      "height": "core.height.bin",
+      "water": "core.water.bin"
+    },
+    "ring": {
+      "minX": -31744,
+      "minZ": -28672,
+      "cell": 64,
+      "nx": 833,
+      "nz": 769,
+      "zoom": 11,
+      "minHeight": 124.46,
+      "maxHeight": 474.18,
+      "height": "ring.height.bin",
+      "water": "ring.water.bin"
+    }
+  }
+}

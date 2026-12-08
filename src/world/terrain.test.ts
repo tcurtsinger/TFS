@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { MeshBasicMaterial, PerspectiveCamera, type Mesh } from 'three';
+import { BANK, LAKE_ID, Terrain, TerrainGrid, decodeGrid, gunzip, type TerrainMeta } from './terrainData';
+import { TerrainChunks } from './terrainChunks';
+import { geoToWorld } from '../core/geo';
+import { START } from '../aircraft/floatUltralight';
+
+/** Deterministic pseudo-random numbers in 0..1. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+describe('TerrainGrid.heightAt', () => {
+  it('lies on the triangles of the finest terrain mesh', () => {
+    const rand = rng(7);
+    const nx = 17, nz = 13;
+    const heights = Float32Array.from({ length: nx * nz }, () => 150 + rand() * 150);
+    const grid = new TerrainGrid(-100, 40, 16, nx, nz, heights, new Uint8Array(nx * nz));
+    const chunks = new TerrainChunks(grid, [], new MeshBasicMaterial(), { chunkCells: 8, lodDistances: [1e9] });
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 500, 0);
+    chunks.update(camera);
+
+    const triangles: number[][] = [];
+    for (const child of chunks.group.children) {
+      const mesh = child as Mesh;
+      const p = mesh.geometry.getAttribute('position');
+      const index = mesh.geometry.index!;
+      for (let t = 0; t < index.count; t += 3) {
+        const v = [0, 1, 2].map((k) => index.getX(t + k));
+        triangles.push(v.flatMap((i) => [p.getX(i) + mesh.position.x, p.getY(i), p.getZ(i) + mesh.position.z]));
+      }
+    }
+    let checked = 0;
+    for (let n = 0; n < 2000; n++) {
+      const x = grid.minX + rand() * (grid.maxX - grid.minX);
+      const z = grid.minZ + rand() * (grid.maxZ - grid.minZ);
+      for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of triangles) {
+        const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if (Math.abs(det) < 1e-9) continue; // skirts are vertical
+        const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+        expect(grid.heightAt(x, z)).toBeCloseTo(l1 * ay + l2 * by + l3 * cy, 3);
+        checked++;
+        break;
+      }
+    }
+    expect(checked).toBe(2000);
+  });
+
+  it('clamps to the edge outside the grid', () => {
+    const grid = new TerrainGrid(0, 0, 10, 2, 2, Float32Array.from([1, 2, 3, 4]), new Uint8Array(4));
+    expect(grid.heightAt(-50, -50)).toBe(1);
+    expect(grid.heightAt(50, 50)).toBe(4);
+  });
+});
+
+describe('decodeGrid', () => {
+  it('undoes the bake encoding (centimeters, delta-coded along rows)', () => {
+    const meta = { heightScale: 0.01, heightOffset: 0 } as TerrainMeta;
+    const cm = [19623, 19700, 15000, 30000, 30001, 12345];
+    const delta = new Uint16Array(6);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 3; i++) delta[j * 3 + i] = (cm[j * 3 + i] - (i ? cm[j * 3 + i - 1] : 0)) & 0xffff;
+    const g = decodeGrid(meta, { minX: 0, minZ: 0, cell: 1, nx: 3, nz: 2 } as TerrainMeta['grids']['core'], delta.buffer, new Uint8Array(6).buffer);
+    expect(Array.from(g.heights, (h) => Math.round(h * 100))).toEqual(cm);
+  });
+});
+
+/** The committed bake in public/terrain, read from disk. */
+async function bakedTerrain(): Promise<Terrain> {
+  const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(path: URL, enc?: string): Uint8Array | string };
+  const dir = new URL('../../public/terrain/', import.meta.url);
+  const meta = JSON.parse(fs.readFileSync(new URL('terrain.json', dir), 'utf8') as string) as TerrainMeta;
+  const read = (name: string) => gunzip((fs.readFileSync(new URL(name, dir)) as Uint8Array).slice().buffer);
+  const { core, ring } = meta.grids;
+  const [ch, cw, rh, rw] = await Promise.all([core.height, core.water, ring.height, ring.water].map(read));
+  return new Terrain(meta, decodeGrid(meta, core, ch, cw), decodeGrid(meta, ring, rh, rw));
+}
+
+describe('baked Lake Travis terrain', async () => {
+  const terrain = await bakedTerrain();
+  const travis = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!;
+  const austin = terrain.meta.lakes.find((l) => l.name === 'Lake Austin')!;
+  const at = (lat: number, lon: number) => geoToWorld(lat, lon);
+
+  it('has Lake Travis and Lake Austin at their levels in the data', () => {
+    expect(travis.level).toBeGreaterThan(195);
+    expect(travis.level).toBeLessThan(198);
+    expect(austin.level).toBeGreaterThan(146);
+    expect(austin.level).toBeLessThan(150);
+  });
+
+  it('puts the aircraft start over open Lake Travis', () => {
+    expect(terrain.waterLevelAt(START.x, START.z)).toBe(travis.level);
+    expect(terrain.heightAt(START.x, START.z)).toBeLessThan(travis.level - 10);
+  });
+
+  it('finds the lakes and the land where they are', () => {
+    const hudsonBend = at(30.42, -97.95);
+    expect(terrain.waterLevelAt(hudsonBend.x, hudsonBend.z)).toBe(travis.level);
+    // Lake Austin, in the gorge just below Mansfield Dam and downstream.
+    const belowDam = at(30.3895, -97.9115);
+    expect(terrain.waterLevelAt(belowDam.x, belowDam.z)).toBe(austin.level);
+    const downstream = at(30.343, -97.885);
+    expect(terrain.waterLevelAt(downstream.x, downstream.z)).toBe(austin.level);
+    // Dry hills: the Pace Bend peninsula and the ridge south of Lakeway.
+    for (const [lat, lon] of [[30.466, -98.02], [30.345, -97.98]]) {
+      const p = at(lat, lon);
+      expect(terrain.waterLevelAt(p.x, p.z)).toBeNull();
+      expect(terrain.heightAt(p.x, p.z)).toBeGreaterThan(travis.level + 10);
+    }
+  });
+
+  it('keeps every lake bottom under its surface and banks between the water and full pool', () => {
+    const levels = new Map(terrain.meta.lakes.map((l) => [l.id, l]));
+    for (const grid of [terrain.core, terrain.ring]) {
+      for (let k = 0; k < grid.water.length; k++) {
+        const w = grid.water[k];
+        if (!w) continue;
+        const lake = levels.get(w & LAKE_ID)!;
+        if (w & BANK) {
+          expect(grid.heights[k]).toBeLessThanOrEqual(lake.fullPool! + 0.01);
+        } else if (grid.heights[k] >= lake.level - 0.5) {
+          throw new Error(`lake cell ${k} at ${grid.heights[k]} m is not below ${lake.name} (${lake.level} m)`);
+        }
+      }
+    }
+  });
+
+  it('meets the ring on the same heights along the edge of the detailed area', () => {
+    const { core, ring } = terrain;
+    for (let x = core.minX; x <= core.maxX; x += ring.cell) {
+      for (const z of [core.minZ, core.maxZ]) expect(ring.heightAt(x, z)).toBeCloseTo(core.heightAt(x, z), 3);
+    }
+    for (let z = core.minZ; z <= core.maxZ; z += ring.cell) {
+      for (const x of [core.minX, core.maxX]) expect(ring.heightAt(x, z)).toBeCloseTo(core.heightAt(x, z), 3);
+    }
+  });
+});

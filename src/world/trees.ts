@@ -19,7 +19,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World } from '../core/contracts';
 import { GRAPHICS, type GraphicsLevel } from '../core/graphics';
 import type { GroundPhotos } from './photos';
-import { crownSteps } from './treeCrowns';
+import { crownSteps, type CrownSet } from './treeCrowns';
 
 /** Meters between tree spots (each spot gets at most one tree, jittered within it). */
 export const TREE_SPACING = 9;
@@ -196,7 +196,10 @@ interface Block {
   trees: number;
   cx: number;
   cz: number;
-  /** Which quarters of the tile (bits: NW, NE, SW, SE) stand on the real crowns (treeCrowns.ts). */
+  /**
+   * Which of the tile's k x k sharp squares (bit dj * k + di, from its north-west corner) it stands
+   * on the real crowns of (treeCrowns.ts).
+   */
   sharp?: number;
 }
 
@@ -239,9 +242,9 @@ export class Trees {
   private readonly farGrow: { value: Vector2 };
   private far = 0;
   /** Trees found on the real crowns of each sharp photo square (by square), kept while near. */
-  private readonly crownSets = new Map<number, TreeSet>();
+  private readonly crownSets = new Map<number, CrownSet>();
   /** The square whose crowns are being found, a step a frame. */
-  private crownJob: { key: number; steps: Generator<void, TreeSet, void> } | null = null;
+  private crownJob: { key: number; steps: Generator<void, CrownSet, void> } | null = null;
   private readonly sharpTiles: ReadonlySet<number>;
 
   constructor(
@@ -332,7 +335,8 @@ export class Trees {
         if (block) {
           block.mesh.count = Math.ceil(block.trees * share(d, radius));
           block.mesh.geometry = d < ROUND_NEAR ? this.round : this.rough;
-          // Crowns found since it was built: build it again on them.
+          // Crowns found since it was built: build it again on them. (Only once no crowns are left
+          // to find in range, below: so once for all its squares that have come in, not for each.)
           if (this.crownMask(i, j) & ~(block.sharp ?? 0)) rebuild.push({ tile, i, j, d });
         }
         else todo.push({ tile, i, j, d });
@@ -367,14 +371,16 @@ export class Trees {
     if (!pixels) return false;
     const mask = this.crownMask(t.i, t.j);
     const x0 = minX + t.i * size, z0 = minZ + t.j * size;
-    const quarter = (x: number, z: number) => (z - z0 >= half ? 2 : 0) + (x - x0 >= half ? 1 : 0);
+    const k = this.squaresPerTile(), side = size / k;
+    const square = (x: number, z: number) =>
+      Math.min(k - 1, Math.floor((z - z0) / side)) * k + Math.min(k - 1, Math.floor((x - x0) / side));
     const spots = placeTrees({
       pixels, px: tiles.px, x0, z0, size, seed: t.tile, canopy: this.photos.meta.canopy,
-      skip: mask ? (x, z) => ((mask >> quarter(x, z)) & 1) === 1 : undefined,
+      skip: mask ? (x, z) => ((mask >>> square(x, z)) & 1) === 1 : undefined,
     }, this.world);
-    const keys = this.quarterKeys(t.i, t.j);
+    const keys = this.squareKeys(t.i, t.j);
     const set = mask && keys
-      ? mergeSets([spots, ...keys.filter((_, q) => (mask >> q) & 1).map((key) => this.crownSets.get(key)!)])
+      ? mergeSets([spots, ...keys.filter((_, q) => (mask >>> q) & 1).map((key) => this.crownSets.get(key)!)])
       : spots;
     const old = this.blocks.get(t.tile);
     if (old) {
@@ -388,22 +394,31 @@ export class Trees {
     return true;
   }
 
-  /**
-   * The sharp squares in each quarter of tile (i, j) (NW, NE, SW, SE; −1 where there's none), or
-   * null when the sharp squares don't quarter the tiles.
-   */
-  private quarterKeys(i: number, j: number): number[] | null {
+  /** Sharp squares along a tile's side (k x k to a tile), or 0 when they don't divide the tiles. */
+  private squaresPerTile(): number {
     const s = this.photos.meta.sharp;
-    if (!s || s.size * 2 !== this.photos.meta.core.tiles.size) return null;
-    return [0, 1, 2, 3].map((q) => {
-      const si = 2 * i + (q & 1), sj = 2 * j + (q >> 1), key = sj * s.nx + si;
+    if (!s) return 0;
+    const k = this.photos.meta.core.tiles.size / s.size;
+    // A tile's squares are bits of a 32-bit mask.
+    return Number.isInteger(k) && k >= 1 && k * k <= 31 ? k : 0;
+  }
+
+  /**
+   * The sharp squares of tile (i, j), from its north-west corner a row at a time (−1 where there's
+   * none), or null when they don't divide the tiles.
+   */
+  private squareKeys(i: number, j: number): number[] | null {
+    const s = this.photos.meta.sharp, k = this.squaresPerTile();
+    if (!s || !k) return null;
+    return Array.from({ length: k * k }, (_, q) => {
+      const si = k * i + (q % k), sj = k * j + Math.floor(q / k), key = sj * s.nx + si;
       return si < s.nx && sj < s.nz && this.sharpTiles.has(key) ? key : -1;
     });
   }
 
-  /** Bits of the quarters of tile (i, j) whose crowns have been found. */
+  /** Bits of the squares of tile (i, j) whose crowns have been found. */
   private crownMask(i: number, j: number): number {
-    const keys = this.crownSets.size ? this.quarterKeys(i, j) : null;
+    const keys = this.crownSets.size ? this.squareKeys(i, j) : null;
     let mask = 0;
     keys?.forEach((key, q) => {
       if (key >= 0 && this.crownSets.has(key)) mask |= 1 << q;
@@ -417,8 +432,8 @@ export class Trees {
    */
   private findSomeCrowns(camera: Vector3, radius: number): boolean {
     const s = this.photos.meta.sharp, layer = this.photos.sharp;
-    const { minX, minZ, tiles } = this.photos.meta.core;
-    if (!s || !layer || s.size * 2 !== tiles.size) return false;
+    const { minX, minZ } = this.photos.meta.core;
+    if (!s || !layer || !this.squaresPerTile()) return false;
     for (const key of this.crownSets.keys()) {
       const si = key % s.nx, sj = (key - si) / s.nx;
       if (Math.hypot(minX + (si + 0.5) * s.size - camera.x, minZ + (sj + 0.5) * s.size - camera.z) > radius + 2_000) this.crownSets.delete(key);
@@ -438,18 +453,28 @@ export class Trees {
       for (let si = i0; si <= i1; si++) {
         const key = sj * s.nx + si;
         if (!this.sharpTiles.has(key) || this.crownSets.has(key)) continue;
-        const x = minX + si * s.size, z = minZ + sj * s.size;
-        const d = Math.hypot(Math.max(x - camera.x, 0, camera.x - x - s.size), Math.max(z - camera.z, 0, camera.z - z - s.size));
+        const d = squareDistance(minX + si * s.size, minZ + sj * s.size, s.size, camera);
         if (d > radius || (next && d >= next.d)) continue;
         const pixels = layer.pixels(si, sj);
         if (pixels) next = { key, si, sj, d, pixels };
       }
     }
     if (!next) return false;
+    // Crowns found next door, so the new ones pack against them across the edges.
+    const fixed: Float32Array[] = [];
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const ni = next.si + di, nj = next.sj + dj;
+        if ((di || dj) && ni >= 0 && nj >= 0 && ni < s.nx && nj < s.nz) {
+          const set = this.crownSets.get(nj * s.nx + ni);
+          if (set) fixed.push(set.crowns);
+        }
+      }
+    }
     // The first step reads the pixels now, while the square is surely loaded.
     const steps = crownSteps({
       pixels: next.pixels, px: s.px, x0: minX + next.si * s.size, z0: minZ + next.sj * s.size, size: s.size,
-      seed: 700_001 + next.key, canopy: this.photos.meta.canopy,
+      seed: 700_001 + next.key, canopy: this.photos.meta.canopy, fixed,
     }, this.world);
     steps.next();
     this.crownJob = { key: next.key, steps };
@@ -530,6 +555,11 @@ export class Trees {
     mesh.computeBoundingSphere();
     return mesh;
   }
+}
+
+/** How far the camera is from a square (corner x, z; side `size`) on the ground, m: 0 over it. */
+function squareDistance(x: number, z: number, size: number, camera: { x: number; z: number }): number {
+  return Math.hypot(Math.max(x - camera.x, 0, camera.x - x - size), Math.max(z - camera.z, 0, camera.z - z - size));
 }
 
 /** Share of a tile's trees drawn at distance `d` from the camera, with trees out to `radius`. */

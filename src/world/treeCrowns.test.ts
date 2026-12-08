@@ -8,14 +8,17 @@ const WOODS = [86, 97, 84];
 const LAWN = [118, 140, 82];
 const ROAD = [170, 166, 158];
 
-/** A 512 m square of 0.5 m pixels, painted by `color(x, z)` (metres from its corner). */
-function square(color: (x: number, z: number) => number[]): CrownInput {
-  const size = 512, px = 1024, m = size / px;
+/**
+ * A square of photo (512 m of 0.5 m pixels unless set), painted by `color(x, z)` (metres from its
+ * corner).
+ */
+function square(color: (x: number, z: number) => number[], size = 512, px = 1024, x0 = 2000): CrownInput {
+  const m = size / px;
   const pixels = new Uint8Array(px * px * 4);
   for (let j = 0; j < px; j++) {
     for (let i = 0; i < px; i++) pixels.set([...color((i + 0.5) * m, (j + 0.5) * m), 255], (j * px + i) * 4);
   }
-  return { pixels, px, x0: 2000, z0: -3000, size, seed: 5, canopy: NAIP };
+  return { pixels, px, x0, z0: -3000, size, seed: 5, canopy: NAIP };
 }
 
 const land = {
@@ -94,5 +97,39 @@ describe('trees on the real crowns', () => {
     expect(calls).toBe(3);
     expect(whole.count).toBeGreaterThan(10);
     expect(Array.from(step.value.data)).toEqual(Array.from(whole.data));
+  });
+
+  it('reads the 33 cm state photos (256 m squares of 768 pixels) at the same 1 m', () => {
+    const crowns = [[40, 50, 3], [130, 90, 4.5], [200, 200, 3]];
+    const set = findCrowns(square((x, z) => (crowns.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r) ? WOODS : LAWN), 256, 768), land);
+    const found = trees(set);
+    expect(found.length).toBe(crowns.length);
+    for (const [cx, cz, r] of crowns) {
+      const t = found.find((f) => Math.hypot(f.x - cx, f.z - cz) < 1.2);
+      expect(t, `crown at ${cx}, ${cz}`).toBeDefined();
+      expect(t!.width).toBeGreaterThan(2 * r * 0.75);
+      expect(t!.width).toBeLessThan(2 * r * 1.3);
+    }
+    // Its crowns, for the squares next to it: one each, at the middle, the canopy's radius.
+    expect(set.crowns.length).toBe(3 * crowns.length);
+  });
+
+  it('packs crowns across the edge between two squares as inside one, given the first one\'s crowns', () => {
+    // A wood 60 m wide astride the edge between a square and the one east of it.
+    const woods = (x0: number) => (x: number, z: number) => (x0 + x > 2226 && x0 + x < 2286 && z > 100 && z < 160 ? WOODS : LAWN);
+    const west = findCrowns(square(woods(2000), 256, 768, 2000), land);
+    const crowding = (east: ReturnType<typeof findCrowns>) => {
+      let n = 0;
+      for (const a of trees(west)) {
+        for (const b of trees(east)) if (Math.hypot(a.x - b.x, a.z - b.z) < 0.33 * (a.width + b.width)) n++;
+      }
+      return n;
+    };
+    const alone = findCrowns(square(woods(2256), 256, 768, 2256), land);
+    const packed = findCrowns({ ...square(woods(2256), 256, 768, 2256), fixed: [west.crowns] }, land);
+    // Each on its own, crowns crowd across the edge; packed against the west square's, none do.
+    expect(crowding(alone)).toBeGreaterThan(0);
+    expect(crowding(packed)).toBe(0);
+    expect(packed.count).toBeGreaterThan(0);
   });
 });

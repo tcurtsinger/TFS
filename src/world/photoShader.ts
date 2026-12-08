@@ -6,13 +6,22 @@
  * The photos already hold the real sun's light and shade, so they are not lit again: they show
  * their own colors, with only a touch of relief from our sun (a slope's light against flat ground's).
  */
-import { Vector2, Vector4 } from 'three';
+import { DataArrayTexture, DataTexture, RedFormat, Vector2, Vector4 } from 'three';
 import type { GroundPhotos } from './photos';
 
 /** Share of our sun's shading laid over the photos (0: the photo as it is; 1: lit again in full). */
 const PHOTO_RELIEF = 0.3;
 /** Light a slope turned from our sun still gets, as a share of direct sun (keeps the relief gentle). */
 const PHOTO_AMBIENT = 0.4;
+
+/** Stand-ins for the sharp layer when the photos have none: one empty slot, and no tile in it. */
+const NO_SHARP = (() => {
+  const array = new DataArrayTexture(new Uint8Array(4), 1, 1, 1);
+  array.needsUpdate = true;
+  const index = new DataTexture(new Uint8Array(1), 1, 1, RedFormat);
+  index.needsUpdate = true;
+  return { array, index };
+})();
 
 /** The uniforms `GROUND_PHOTO_GLSL` reads (add them to the shader when there are photos). */
 export function photoUniforms(photos: GroundPhotos | null) {
@@ -23,8 +32,13 @@ export function photoUniforms(photos: GroundPhotos | null) {
     photoAmbient: { value: PHOTO_AMBIENT },
     photoOverview: { value: photos?.overview ?? null },
     photoRing: { value: photos?.ring ?? null },
-    photoTiles: { value: photos?.tiles ?? null },
-    photoIndex: { value: photos?.index ?? null },
+    photoTiles: { value: photos?.detail.array ?? null },
+    photoIndex: { value: photos?.detail.index ?? null },
+    // The sharp squares near the water (an empty index, so none, with the older photos).
+    photoSharp: { value: photos?.sharp?.array ?? NO_SHARP.array },
+    photoSharpIndex: { value: photos?.sharp?.index ?? NO_SHARP.index },
+    photoSharpSize: { value: m?.sharp?.size ?? 1 },
+    photoSharpCount: { value: m?.sharp ? new Vector2(m.sharp.nx, m.sharp.nz) : new Vector2(1, 1) },
     // minX, minZ, width, depth (meters) of the detailed area and of the ring.
     photoCore: { value: m ? new Vector4(m.core.minX, m.core.minZ, m.core.maxX - m.core.minX, m.core.maxZ - m.core.minZ) : new Vector4() },
     photoRingRect: { value: m ? new Vector4(m.ring.minX, m.ring.minZ, m.ring.maxX - m.ring.minX, m.ring.maxZ - m.ring.minZ) : new Vector4() },
@@ -44,17 +58,30 @@ export const GROUND_PHOTO_GLSL = /* glsl */ `
   uniform sampler2D photoRing;
   uniform highp sampler2DArray photoTiles;
   uniform sampler2D photoIndex;
+  uniform highp sampler2DArray photoSharp;
+  uniform sampler2D photoSharpIndex;
+  uniform float photoSharpSize;
+  uniform vec2 photoSharpCount;
   uniform vec4 photoCore;
   uniform vec4 photoRingRect;
   uniform float photoTileSize;
   uniform vec2 photoTileCount;
 
-  /** The photo at a ground position: detail tile if loaded, else the overview, else the ring. */
+  /**
+   * The photo at a ground position: the sharp square if loaded, else the detail tile, else the
+   * overview, else the ring.
+   */
   vec3 groundPhoto(vec2 p) {
     // Gradients first, outside any branch, so mip levels stay right across tile edges.
     vec2 dpx = dFdx(p), dpy = dFdy(p);
     vec2 cu = (p - photoCore.xy) / photoCore.zw;
     if (all(greaterThanEqual(cu, vec2(0.0))) && all(lessThanEqual(cu, vec2(1.0)))) {
+      vec2 s = (p - photoCore.xy) / photoSharpSize;
+      ivec2 si = clamp(ivec2(floor(s)), ivec2(0), ivec2(photoSharpCount) - 1);
+      float sharpSlot = floor(texelFetch(photoSharpIndex, si, 0).r * 255.0 + 0.5);
+      if (sharpSlot > 0.5) {
+        return textureGrad(photoSharp, vec3(s - vec2(si), sharpSlot - 1.0), dpx / photoSharpSize, dpy / photoSharpSize).rgb;
+      }
       vec2 t = (p - photoCore.xy) / photoTileSize;
       ivec2 ti = clamp(ivec2(floor(t)), ivec2(0), ivec2(photoTileCount) - 1);
       float slot = floor(texelFetch(photoIndex, ti, 0).r * 255.0 + 0.5);

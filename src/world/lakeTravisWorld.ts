@@ -69,7 +69,8 @@ export class LakeTravisWorld implements World {
     report(0, 'Loading the lake…');
     const [terrain, photos, buildings] = await Promise.all([
       loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
-      GroundPhotos.load(`${base}imagery/`, renderer, (f) => ((photosDone = f), show())).catch((err: unknown) => {
+      // The sharp photos when downloaded (npm run fetch:imagery), else the committed ones.
+      GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show())).catch((err: unknown) => {
         console.warn('Aerial photos unavailable, painting the ground instead:', err);
         return null;
       }),

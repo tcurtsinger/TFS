@@ -1,6 +1,6 @@
 /**
  * Trees: Ashe juniper ("cedar") and live oak crowns standing where the aerial photos show woods.
- * They are placed from the 4 m photo tiles already loaded around the camera (photos.ts), so they
+ * They are placed from the detail photo tiles already loaded around the camera (photos.ts), so they
  * need no download of their own: every ~9 m spot whose patch of photo is dark green canopy gets a
  * crown, tinted the photo's own color there. One instanced mesh per 1 km photo tile; nearby tiles
  * draw all their trees, farther ones a share, and crowns shrink away toward the edge of the range.
@@ -21,6 +21,8 @@ import type { GroundPhotos } from './photos';
 
 /** Meters between tree spots (each spot gets at most one tree, jittered within it). */
 export const TREE_SPACING = 9;
+/** The photo is read in patches this wide (m): the size the canopy test was tuned on. */
+const PATCH = 4;
 /** Trees stand within this distance of the camera (flat), shrinking away over the last FADE m. */
 const TREE_RADIUS = 2_200;
 const FADE = 500;
@@ -57,10 +59,21 @@ export interface TreeSet {
   data: Float32Array;
 }
 
-/** Is this photo pixel (sRGB 0..255) tree canopy: dark green, or the near-black of shaded woods? */
-export function isCanopy(r: number, g: number, b: number): boolean {
+/** How dark canopy is in a set of photos (mean sRGB 0..255): green below `lum`, or any dark below `dark`. */
+export interface CanopyLimits {
+  lum: number;
+  dark: number;
+}
+
+/** In the committed USGS photos. (Each photo set can carry its own: ImageryMeta.canopy.) */
+export const USGS_CANOPY: CanopyLimits = { lum: 75, dark: 52 };
+
+/**
+ * Is this photo color (sRGB 0..255) tree canopy: dark green, or the near-black of shaded woods?
+ */
+export function isCanopy(r: number, g: number, b: number, limits: CanopyLimits = USGS_CANOPY): boolean {
   const lum = (r + g + b) / 3;
-  return (lum < 75 && g - r >= 3 && g >= b) || (lum < 52 && g >= r && b - g <= 10);
+  return (lum < limits.lum && g - r >= 3 && g >= b) || (lum < limits.dark && g >= r && b - g <= 10);
 }
 
 export interface TileInput {
@@ -73,6 +86,8 @@ export interface TileInput {
   size: number;
   /** Seeds the placement, so a tile always gets the same trees. */
   seed: number;
+  /** How dark canopy is in these photos (USGS_CANOPY if not given). */
+  canopy?: CanopyLimits;
 }
 
 /** Place the trees of one photo tile. Skips water, built structures and anything not canopy. */
@@ -87,18 +102,27 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
       const h1 = hash(seed, ci, cj, 1), h2 = hash(seed, ci, cj, 2), h3 = hash(seed, ci, cj, 3), h4 = hash(seed, ci, cj, 4);
       const x = x0 + (ci + 0.15 + 0.7 * h1) * TREE_SPACING;
       const z = z0 + (cj + 0.15 + 0.7 * h2) * TREE_SPACING;
-      // Canopy share and mean canopy color over the 3 x 3 pixels (12 m) around the spot.
-      const pi = Math.floor((x - x0) / m), pj = Math.floor((z - z0) / m);
+      // Canopy share and mean canopy color over 3 x 3 patches of 4 m (12 m) around the spot: a
+      // patch is one pixel of 4 m photos, or the mean of the pixels in it of sharper ones.
+      const step = Math.max(1, Math.round(PATCH / m));
+      const pi = Math.floor((x - x0) / m) - (step >> 1), pj = Math.floor((z - z0) / m) - (step >> 1);
       let canopy = 0, cr = 0, cg = 0, cb = 0, seen = 0;
       for (let dj = -1; dj <= 1; dj++) {
         for (let di = -1; di <= 1; di++) {
-          const a = pi + di, b = pj + dj;
-          if (a < 0 || b < 0 || a >= px || b >= px) continue;
-          const k = (b * px + a) * 4;
+          let r = 0, g = 0, b = 0, n = 0;
+          for (let v = 0; v < step; v++) {
+            for (let u = 0; u < step; u++) {
+              const a = pi + di * step + u, c = pj + dj * step + v;
+              if (a < 0 || c < 0 || a >= px || c >= px) continue;
+              const k = (c * px + a) * 4;
+              r += pixels[k]; g += pixels[k + 1]; b += pixels[k + 2]; n++;
+            }
+          }
+          if (!n) continue;
           seen++;
-          if (isCanopy(pixels[k], pixels[k + 1], pixels[k + 2])) {
+          if (isCanopy(r / n, g / n, b / n, tile.canopy)) {
             canopy++;
-            cr += pixels[k]; cg += pixels[k + 1]; cb += pixels[k + 2];
+            cr += r / n; cg += g / n; cb += b / n;
           }
         }
       }
@@ -203,7 +227,9 @@ export class Trees {
       if (built >= BUILDS_PER_FRAME) break;
       const pixels = this.photos.tilePixels(t.i, t.j);
       if (!pixels) continue;
-      const set = placeTrees({ pixels, px: tiles.px, x0: minX + t.i * size, z0: minZ + t.j * size, size, seed: t.tile }, this.world);
+      const set = placeTrees({
+        pixels, px: tiles.px, x0: minX + t.i * size, z0: minZ + t.j * size, size, seed: t.tile, canopy: this.photos.meta.canopy,
+      }, this.world);
       const mesh = this.instances(set, t.d < ROUND_NEAR ? this.round : this.rough);
       mesh.count = Math.ceil(set.count * share(t.d));
       this.blocks.set(t.tile, { mesh, trees: set.count, cx: minX + (t.i + 0.5) * size, cz: minZ + (t.j + 0.5) * size });

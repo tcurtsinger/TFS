@@ -4,6 +4,7 @@ A three.js flight simulator: a Part 103-class float ultralight over Lake Travis,
 
 ```sh
 npm install
+npm run fetch:imagery   # the sharp aerial photos, ~110 MB (optional: without them the ground is softer)
 npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build
 npm test           # automated checks
@@ -64,18 +65,32 @@ npm run bake:terrain -- --preview map.png   # also write a shaded map of the res
   side; Lake Austin starts at its foot.
 
 ## Aerial photos
-The ground shows USGS aerial photos, baked into `public/imagery/` (committed). Rebake after the
-terrain bake, since the photo areas are its grids and the dry lake bed comes from it:
+The ground shows real aerial photos, in two sets. The game uses the first one it finds:
+
+- **Sharp photos** (`public/imagery-hd/`): USDA NAIP, flown 8–11 June 2022 at 0.6 m. At ~110 MB
+  they are too big for git, so they live in a GitHub release. `npm run fetch:imagery` downloads
+  the one named in `tools/imagery-hd.json` and checks its SHA-256; the Pages workflow does the same.
+  - 512 m squares at 0.5 m per pixel, wherever land is within 600 m of the water (where people
+    fly low), streamed in within ~1 km of the camera.
+  - The detailed area's 1 km tiles at 2 m, streamed in within ~3.5 km, an 8 m overview of it, and
+    the hills around at 32 m. All come from the same photos, so no seams show between them.
+- **Committed photos** (`public/imagery/`): older USGS photos at 4 m (8 m overview, 32 m hills), so
+  a fresh checkout has ground without the download.
+
+Both are baked from the terrain, so rebake after the terrain bake (photos are cached in
+`tools/.cache`):
 
 ```sh
-npm run bake:imagery   # photo tiles are cached in tools/.cache/usgs
+npm run bake:naip      # the sharp set: writes public/imagery-hd and a pack, and says how to publish it
+npm run bake:imagery   # the committed set
 ```
 
-- Detailed area: 1 km tiles at 4 m per pixel, streamed in within ~3.5 km of the camera, plus an
-  8 m overview of the whole area. Surroundings: one 32 m image.
-- The photos show Lake Travis about 7 m higher than our 644 ft. Where they show water over ground
-  that is dry at 644 ft, the bed is painted in the color of the real exposed bank
-  (`tools/bake-imagery/bed.mjs`).
+Publishing a new sharp set: run `gh release create` as `bake:naip` prints, then commit
+`tools/imagery-hd.json`. The tag carries the pack's checksum, so every bake is its own release.
+
+- The NAIP photos show Lake Travis about 2.5 m over our 644 ft (the USGS ones about 7 m). Where
+  they show water over ground that is dry for us, the bed is painted in the color of the real
+  exposed bank, and under our water the photo gives way to a plain bed (`tools/bake-imagery/bed.mjs`).
 - The photos already hold the real sun's light and shade, so the ground shows them as they are,
   with only a touch of relief from the game's sun so the hills still read beside the trees.
 - The pause screen's **Ground** switch shows the painted colors instead. If the photos can't load,
@@ -83,7 +98,7 @@ npm run bake:imagery   # photo tiles are cached in tools/.cache/usgs
 
 ## Trees
 Cedar and live oak crowns stand where the photos show woods (`src/world/trees.ts`): every ~9 m
-spot whose patch of 4 m photo is dark green canopy gets a crown tinted the photo's color, placed
+spot whose 4 m patches of photo are dark green canopy gets a crown tinted the photo's color, placed
 from the photo tiles already loaded around the camera (no extra download), within ~2.2 km. Near
 tiles draw rounder crowns and all their trees; farther ones a share, shrinking away at the edge.
 The pause screen's **Trees** switch turns them off on slow graphics cards.
@@ -130,6 +145,6 @@ hitting one crash with its name, and every landing lane the challenges can pick 
 
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
-Aerial photos and Mansfield Dam's line: USDA, USGS The National Map: Orthoimagery (public domain).
+Aerial photos: USDA NAIP 2022, via USGS The National Map (sharp set); USDA, USGS The National Map: Orthoimagery (committed set and Mansfield Dam's line). Public domain.
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.
 Buildings (`public/buildings`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).

@@ -27,6 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The sharp aerial photos: a release asset (tools/imagery-hd.json), too big for the repository.
+      - run: npm run fetch:imagery
       - run: npm test
       # Typecheck and build. The site lives under /<repo>/, so asset and terrain URLs need that base.
       - run: npm run build -- --base=/${{ github.event.repository.name }}/

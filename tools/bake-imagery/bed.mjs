@@ -23,21 +23,22 @@ export const BED_DEEP = [58, 74, 76];
 
 /**
  * Where the photo shows the lake over ground above our level, paint dry bed into `rgb` (in place).
+ * `inPhoto` is where the photo's own lake stands over ours (LAKE_IN_PHOTO for the USGS tiles).
  * Returns true if it changed the pixel.
  */
-export function paintBed(x, z, rgb, grid, lake) {
+export function paintBed(x, z, rgb, grid, lake, inPhoto = LAKE_IN_PHOTO) {
   const basin = basinWeight(grid, x, z, lake.id);
   if (basin <= 0) return false;
   const { h } = sampleGrid(grid, x, z);
   const dh = h - lake.level;
-  if (dh > LAKE_IN_PHOTO.none + 0.5) return false;
+  if (dh > inPhoto.none + 0.5) return false;
 
   // How sure we are that the photo shows water here: by height, then by its color in between.
   // Water is bluer and greener than red: dark teal in the deep, bright turquoise in the shallows.
   // Woods, grass and bare bank all have red at or above the blue-green average.
   const looksWet = clamp01(((rgb[1] + rgb[2]) / 2 - rgb[0] - 8) / 15);
-  const byHeight = 1 - smoothstep(LAKE_IN_PHOTO.all - 0.5, LAKE_IN_PHOTO.all + 1, dh);
-  const byColor = looksWet * (1 - smoothstep(LAKE_IN_PHOTO.none - 0.5, LAKE_IN_PHOTO.none + 0.5, dh));
+  const byHeight = 1 - smoothstep(inPhoto.all - 0.5, inPhoto.all + 1, dh);
+  const byColor = looksWet * (1 - smoothstep(inPhoto.none - 0.5, inPhoto.none + 0.5, dh));
   let w = Math.max(byHeight, byColor) * basin;
   if (w <= 0) return false;
 

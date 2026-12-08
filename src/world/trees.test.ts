@@ -1,18 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, instanceTint, isCanopy, placeTrees, type TileInput } from './trees';
 
+/** Canopy limits of the NAIP photos (tools/bake-imagery/naip.mjs NAIP_CANOPY). */
+const NAIP = { lum: 105, dark: 80 };
+/** Woods in the NAIP photos: lighter than in the USGS ones. */
+const NAIP_WOODS = [86, 97, 84];
+
 const WOODS = [52, 66, 46];
 const SHADED_WOODS = [34, 40, 41];
 const ROAD = [170, 166, 158];
 const LAWN = [118, 140, 82];
 const WATER = [68, 88, 93];
 
-/** A 256 m tile of 4 m pixels, painted by `color(x, z)` (meters from its corner). */
-function tile(color: (x: number, z: number) => number[], seed = 7): TileInput {
-  const px = 64, size = 256;
+/** A 256 m tile of `m` m pixels (4 by default), painted by `color(x, z)` (meters from its corner). */
+function tile(color: (x: number, z: number) => number[], seed = 7, m = 4): TileInput {
+  const size = 256, px = size / m;
   const pixels = new Uint8Array(px * px * 4);
   for (let j = 0; j < px; j++) {
-    for (let i = 0; i < px; i++) pixels.set([...color(i * 4 + 2, j * 4 + 2), 255], (j * px + i) * 4);
+    for (let i = 0; i < px; i++) pixels.set([...color((i + 0.5) * m, (j + 0.5) * m), 255], (j * px + i) * 4);
   }
   return { pixels, px, x0: 1000, z0: -2000, size, seed };
 }
@@ -31,6 +36,21 @@ describe('tree canopy in the photo', () => {
     expect(isCanopy(WOODS[0], WOODS[1], WOODS[2])).toBe(true);
     expect(isCanopy(SHADED_WOODS[0], SHADED_WOODS[1], SHADED_WOODS[2])).toBe(true);
     for (const c of [ROAD, LAWN, WATER]) expect(isCanopy(c[0], c[1], c[2]), String(c)).toBe(false);
+  });
+
+  it('follows the limits of each set of photos', () => {
+    expect(isCanopy(NAIP_WOODS[0], NAIP_WOODS[1], NAIP_WOODS[2])).toBe(false);
+    expect(isCanopy(NAIP_WOODS[0], NAIP_WOODS[1], NAIP_WOODS[2], NAIP)).toBe(true);
+    for (const c of [ROAD, LAWN, WATER]) expect(isCanopy(c[0], c[1], c[2], NAIP), String(c)).toBe(false);
+  });
+
+  it('reads sharper photos in the same 4 m patches', () => {
+    // Woods with 6 m clearings every 18 m, at 4 m, 2 m and 1 m per pixel.
+    const woods = (x: number, z: number) => ((x % 18) < 6 && (z % 18) < 6 ? ROAD : WOODS);
+    const [at4, at2, at1] = [4, 2, 1].map((m) => placeTrees(tile(woods, 7, m), land).count);
+    // The 2 m and 1 m photos agree; 4 m pixels catch a clearing's edges a little differently.
+    expect(Math.abs(at1 - at2)).toBeLessThan(at2 * 0.05);
+    expect(Math.abs(at2 - at4)).toBeLessThan(at4 * 0.15);
   });
 });
 

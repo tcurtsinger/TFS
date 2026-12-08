@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ImageryMeta } from './photos';
+import { wantedTiles, type ImageryMeta } from './photos';
 import type { TerrainMeta } from './terrainData';
 
 type Fs = { readFileSync(path: URL, enc?: string): Uint8Array | string; existsSync(path: URL): boolean };
@@ -15,14 +15,25 @@ function jpegSize(b: Uint8Array): { width: number; height: number } {
   throw new Error('no frame header');
 }
 
-describe('baked aerial photos', async () => {
-  const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as Fs;
-  const dir = new URL('../../public/imagery/', import.meta.url);
-  const imagery = JSON.parse(fs.readFileSync(new URL('imagery.json', dir), 'utf8') as string) as ImageryMeta;
-  const terrain = JSON.parse(fs.readFileSync(new URL('../terrain/terrain.json', dir), 'utf8') as string) as TerrainMeta;
-  const extent = (g: TerrainMeta['grids']['core']) => ({
-    minX: g.minX, minZ: g.minZ, maxX: g.minX + (g.nx - 1) * g.cell, maxZ: g.minZ + (g.nz - 1) * g.cell,
-  });
+const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as Fs;
+const terrain = JSON.parse(fs.readFileSync(new URL('../../public/terrain/terrain.json', import.meta.url), 'utf8') as string) as TerrainMeta;
+const extent = (g: TerrainMeta['grids']['core']) => ({
+  minX: g.minX, minZ: g.minZ, maxX: g.minX + (g.nx - 1) * g.cell, maxZ: g.minZ + (g.nz - 1) * g.cell,
+});
+const committed = new URL('../../public/imagery/', import.meta.url);
+const sharp = new URL('../../public/imagery-hd/', import.meta.url);
+const read = (dir: URL) => JSON.parse(fs.readFileSync(new URL('imagery.json', dir), 'utf8') as string) as ImageryMeta;
+
+// The committed photos always; the sharp ones when `npm run fetch:imagery` has put them there.
+describe.each([
+  { name: 'committed photos', dir: committed, there: true },
+  { name: 'sharp photos (imagery-hd)', dir: sharp, there: fs.existsSync(new URL('imagery.json', sharp)) },
+])('$name', ({ dir, there }) => {
+  if (!there) {
+    it.skip('not downloaded (npm run fetch:imagery)', () => {});
+    return;
+  }
+  const imagery = read(dir);
   const size = (file: string) => jpegSize(fs.readFileSync(new URL(file, dir)) as Uint8Array);
 
   it('covers exactly the terrain grids', () => {
@@ -51,5 +62,68 @@ describe('baked aerial photos', async () => {
     // Square pixels, the same scale both ways.
     expect((core.maxX - core.minX) / core.overview.width).toBe((core.maxZ - core.minZ) / core.overview.height);
     expect((ring.maxX - ring.minX) / ring.width).toBe((ring.maxZ - ring.minZ) / ring.height);
+  });
+
+  if (dir === sharp) {
+    it('keeps the 1 km tile grid the buildings are grouped on', () => {
+      const old = read(committed).core.tiles;
+      const { size: s, nx, nz } = imagery.core.tiles;
+      expect({ size: s, nx, nz }).toEqual({ size: old.size, nx: old.nx, nz: old.nz });
+    });
+
+    it('was baked for this terrain: its lake level, sharp squares in whole chunks, each there', () => {
+      const travis = terrain.lakes.find((l) => l.name === 'Lake Travis')!;
+      // A new lake level (or terrain) needs a rebake: the painted bed follows it.
+      expect(imagery.lake?.level).toBe(travis.level);
+      const sq = imagery.sharp!;
+      expect(sq.size % terrain.grids.core.cell).toBe(0);
+      expect(imagery.core.tiles.size % sq.size).toBe(0);
+      expect(sq.nx * sq.size).toBe(imagery.core.maxX - imagery.core.minX);
+      expect(sq.tiles.length).toBeGreaterThan(100);
+      for (const t of sq.tiles) {
+        const i = t % sq.nx, j = (t - i) / sq.nx;
+        expect(size(sq.file.replace('{i}', String(i)).replace('{j}', String(j)))).toEqual({ width: sq.px, height: sq.px });
+      }
+    });
+  }
+});
+
+describe('the sharp photo pack', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../../tools/imagery-hd.json', import.meta.url), 'utf8') as string) as {
+    tag: string; asset: string; url: string; bytes: number; sha256: string;
+  };
+
+  it('names a release asset by its checksum', () => {
+    expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.tag).toBe(`imagery-${manifest.sha256.slice(0, 10)}`);
+    expect(manifest.url).toMatch(new RegExp(`^https://github\\.com/[^/]+/[^/]+/releases/download/${manifest.tag}/${manifest.asset}$`));
+    // Within the budget for photos.
+    expect(manifest.bytes).toBeLessThan(125e6);
+  });
+});
+
+describe('photo tile streaming', () => {
+  const grid = { size: 512, px: 1024, nx: 10, nz: 10, file: '' };
+  const origin = { minX: 0, minZ: 0 };
+
+  it('wants the tiles within range, nearest first, only those that exist', () => {
+    const at = { x: 1300, z: 1300 }; // in tile (2, 2)
+    const all = wantedTiles(origin, grid, null, at, 1000, 64);
+    expect(all[0]).toBe(2 * 10 + 2);
+    // Every tile with a point within 1 km of the camera, and no other.
+    for (let t = 0; t < 100; t++) {
+      const i = t % 10, j = (t - i) / 10;
+      const dx = Math.max(i * 512 - at.x, 0, at.x - (i + 1) * 512), dz = Math.max(j * 512 - at.z, 0, at.z - (j + 1) * 512);
+      expect(all.includes(t), String(t)).toBe(Math.hypot(dx, dz) < 1000);
+    }
+    const have = new Set([11, 22, 99]);
+    expect(wantedTiles(origin, grid, have, at, 1000, 64)).toEqual([22, 11]);
+    expect(wantedTiles(origin, grid, null, at, 1000, 3).length).toBe(3);
+  });
+
+  it('fits a 1 km range of 512 m squares in the sharp layer\'s 24 slots', () => {
+    let most = 0;
+    for (let x = 1024; x < 1536; x += 37) for (let z = 1024; z < 1536; z += 41) most = Math.max(most, wantedTiles(origin, grid, null, { x, z }, 1000, 999).length);
+    expect(most).toBeLessThanOrEqual(24);
   });
 });

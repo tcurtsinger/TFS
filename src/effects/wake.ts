@@ -16,16 +16,22 @@ import {
 const LIFT = 0.08;
 /** Midway between the float sterns, body space (+z is aft). */
 const STERN = new Vector3(0, -1.15, 1.6);
-/** Vertices: 3 ribbons per drop pair (6 each), and 6 per ring. */
+/** Vertices: 3 ribbons per drop pair (6 each), and 6 per ring; the boats' trails share the rest. */
 const MAX_DROPS = 260;
 const MAX_RINGS = 40;
-const MAX_VERTS = MAX_DROPS * 3 * 6 + MAX_RINGS * 6;
+const BOAT_VERTS = 16_000;
+const MAX_VERTS = MAX_DROPS * 3 * 6 + MAX_RINGS * 6 + BOAT_VERTS;
+/** Past this distance from the camera a boat's wake has only its V, no churned strip, m. */
+const STRIP_NEAR = 400;
 
 const _stern = new Vector3();
 
 export class Wake {
   readonly object: Mesh;
   readonly trail = new WakeTrail();
+  /** Other trails to draw in the same mesh (the boats'), set by their owner each frame. */
+  others: readonly WakeTrail[] = [];
+  private camera = new Vector3();
   private readonly geometry = new BufferGeometry();
   private readonly pos = new Float32Array(MAX_VERTS * 3);
   private readonly uv = new Float32Array(MAX_VERTS * 2);
@@ -113,7 +119,8 @@ export class Wake {
   }
 
   /** Call once per rendered frame, after physics (reads this frame's touchdown events). */
-  update(dt: number, aircraft: Aircraft, world: World, paused: boolean): void {
+  update(dt: number, aircraft: Aircraft, world: World, paused: boolean, camera?: Vector3): void {
+    if (camera) this.camera.copy(camera);
     const s = aircraft.state;
     const p = aircraft.object3d.position;
     _stern.copy(STERN).applyQuaternion(aircraft.object3d.quaternion).add(p);
@@ -131,19 +138,12 @@ export class Wake {
 
   private build(): void {
     this.n = 0;
-    const { drops, rings, time } = this.trail;
-    for (let i = Math.max(1, drops.length - MAX_DROPS); i < drops.length; i++) {
-      const a = drops[i - 1], b = drops[i];
-      if (a.run !== b.run) continue;
-      // The two arms of the V, each a band of foam that widens as it spreads.
-      for (const side of [-1, 1]) {
-        this.ribbon(a, b, (d) => side * armSpread(d, time), (d) => 0.8 + 0.12 * (time - d.born), (d) => armAlpha(d, time));
-      }
-      // The churned water straight behind the floats.
-      if (time - b.born < STRIP_LIFE) {
-        this.ribbon(a, b, () => 0, (d) => 2 * HALF_TRACK + 0.5 * (time - d.born), (d) => stripAlpha(d, time));
-      }
+    this.drops(this.trail, MAX_DROPS, true);
+    for (const t of this.others) {
+      const last = t.drops[t.drops.length - 1];
+      this.drops(t, Infinity, !last || Math.hypot(last.x - this.camera.x, last.z - this.camera.z) < STRIP_NEAR);
     }
+    const { rings, time } = this.trail;
     for (const r of rings.slice(-MAX_RINGS)) {
       const { radius, alpha } = ringNow(r, time);
       if (alpha <= 0.004) continue;
@@ -165,6 +165,24 @@ export class Wake {
       at.clearUpdateRanges();
       at.addUpdateRange(0, this.n * at.itemSize);
       at.needsUpdate = true;
+    }
+  }
+
+  /** One trail's V (and, near, its churned strip), newest drops first so a full buffer drops the oldest. */
+  private drops(trail: WakeTrail, max: number, strip: boolean): void {
+    const { drops, time } = trail;
+    for (let i = drops.length - 1; i >= Math.max(1, drops.length - max); i--) {
+      const a = drops[i - 1], b = drops[i];
+      if (a.run !== b.run) continue;
+      if (this.n + 18 > MAX_VERTS) return;
+      // The two arms of the V, each a band of foam that widens as it spreads.
+      for (const side of [-1, 1]) {
+        this.ribbon(a, b, (d) => side * armSpread(d, time), (d) => 0.8 + 0.12 * (time - d.born), (d) => armAlpha(d, time));
+      }
+      // The churned water straight behind the floats.
+      if (strip && time - b.born < STRIP_LIFE) {
+        this.ribbon(a, b, () => 0, (d) => 2 * HALF_TRACK + 0.5 * (time - d.born), (d) => stripAlpha(d, time));
+      }
     }
   }
 

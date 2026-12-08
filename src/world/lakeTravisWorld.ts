@@ -21,6 +21,7 @@ import { MANSFIELD_DAM } from './damGeometry';
 import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
 import { Buildings, loadBuildingData, type BuildingData } from './buildings';
+import type { Boats } from './boats';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
@@ -52,6 +53,8 @@ export class LakeTravisWorld implements World {
   /** Houses and buildings from OpenStreetMap, solid while shown (null if they didn't load). */
   readonly buildings: Buildings | null;
   private weather: Pick<Weather, 'windAt'> | null = null;
+  /** Boats on the lakes, solid (null until they're launched). */
+  private boats: Boats | null = null;
 
   /**
    * Load the baked terrain and the aerial photos, and add the world to the scene. Without photos
@@ -126,12 +129,13 @@ export class LakeTravisWorld implements World {
     scene.add(this.root);
   }
 
-  /** Ground, lake bottom, dam top, dock deck or roof. */
+  /** Ground, lake bottom, dam top, dock deck, roof or boat. */
   heightAt(x: number, z: number): number {
     const ground = this.terrain.heightAt(x, z);
     const deck = this.docks.deckAt(x, z);
     const roof = this.buildings?.group.visible ? this.buildings.heightAt(x, z) : -Infinity;
-    return Math.max(ground, deck, roof);
+    const boat = this.boats ? this.boats.deckAt(x, z) : -Infinity;
+    return Math.max(ground, deck, roof, boat);
   }
 
   /** The lake's level, except under a dock deck (null there: the deck is the surface). */
@@ -145,7 +149,16 @@ export class LakeTravisWorld implements World {
   }
 
   structureAt(x: number, z: number): string | null {
-    return this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z) ?? (this.buildings?.group.visible ? this.buildings.nameAt(x, z) : null);
+    return (
+      this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z) ??
+      (this.buildings?.group.visible ? this.buildings.nameAt(x, z) : null) ?? this.boats?.nameAt(x, z) ?? null
+    );
+  }
+
+  /** Put boats on the lakes (built from this world's water: world/boats.ts), solid from now on. */
+  addBoats(boats: Boats): void {
+    this.boats = boats;
+    this.root.add(boats.group);
   }
 
   /** The weather the windsocks follow. */

@@ -105,6 +105,21 @@ npm run bake:buildings   # footprints from Overpass, cached in tools/.cache/osm 
 The bake keeps only footprints and a few tags, simplified to 0.5 m and grouped on the photo tiles, in
 `public/buildings` (~0.9 MB).
 
+## Boats
+About 56 boats are on the lakes (`src/world/boats.ts`).
+- **Ski and wake boats:** long runs at 20–33 kn across the open reaches near their home, some towing a water-skier. A few run on Lake Austin.
+- **Bass boats:** troll the shorelines at 2–3 kn, stop to fish, and now and then run fast to a new spot.
+- **Pontoon boats:** cruise at 5–11 kn and anchor in coves for a while.
+- **Rafts:** boats tie up side by side, bows into the wind, in the party coves: Devil's Cove (the mouth of Devils Hollow) and off Hippie Hollow's beach.
+  - Each raft stays at least 300 m from the start and every landing mark, and 30 m off every lane a landing could use.
+- **Steering:** boats steer by a chart of the water built at load (`src/world/lakeChart.ts`), never over less than 0.6 m of water, looking about 10 s ahead.
+  - They keep out of the landing lane in use and leave it if they're in it. They keep 50 m from the aircraft when it's on the water.
+  - The chart follows the water as it is, so a higher lake moves the boats with it.
+- **Wind:** fewer boats are out in a strong wind, down to 40% at 18 kn.
+- **Wakes:** boats within 1.5 km leave the same foam V as the aircraft.
+- **Solid:** every boat is solid, so a crash names it ("The floats hit a pontoon boat").
+- **Behaviour code:** `src/world/boatPilot.ts`. **Models:** `src/world/boatModels.ts`.
+
 ## Marinas
 Each marina's docks are traced from the aerial photos (`src/world/marinaDocks.ts`, built in
 `src/world/docks.ts`): covered and open slips with boats in most of them (sailboats at Austin Yacht

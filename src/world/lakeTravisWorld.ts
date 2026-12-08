@@ -73,6 +73,10 @@ export class LakeTravisWorld implements World {
     return this.waterLevelAt(x, z) !== null;
   }
 
+  structureAt(x: number, z: number): string | null {
+    return this.terrain.structureAt(x, z);
+  }
+
   update(dt: number, camera: PerspectiveCamera): void {
     this.sky.update(camera.position);
     this.water.update(dt);

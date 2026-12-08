@@ -130,6 +130,11 @@ export class Terrain {
     return Math.max(this.gridAt(x, z).heightAt(x, z), damHeightAt(this.dam, x, z));
   }
 
+  /** "Mansfield Dam" where the dam's body is the surface at x/z, else null. */
+  structureAt(x: number, z: number): string | null {
+    return damHeightAt(this.dam, x, z) > this.gridAt(x, z).heightAt(x, z) ? 'Mansfield Dam' : null;
+  }
+
   /** The lake's level where its water is drawn over ground lower than it, else null. */
   waterLevelAt(x: number, z: number): number | null {
     const level = this.levels.get(this.gridAt(x, z).lakeOfCell(x, z));

@@ -17,6 +17,11 @@ export interface World {
   isWater(x: number, z: number): boolean;
   /** Map extent in world meters. */
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /**
+   * The name of a built structure whose top `heightAt` gives at x/z (e.g. "Mansfield Dam"), or null
+   * for natural ground and water. Optional; used to say what the aircraft hit.
+   */
+  structureAt?(x: number, z: number): string | null;
   /** Called once per rendered frame (water animation, terrain LOD around the camera). */
   update(dt: number, camera: PerspectiveCamera): void;
 }

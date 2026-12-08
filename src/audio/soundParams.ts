@@ -78,3 +78,21 @@ export function varioSound(s: AircraftState): VarioSound {
   const c = Math.min(5, vs);
   return { on: true, freq: 600 + 120 * c, rate: 1.5 + 1.2 * c };
 }
+
+export interface BuffetSound {
+  /** 0..1 loudness. */
+  gain: number;
+  /** Centre of the rumble's noise band, Hz. */
+  freq: number;
+  /** How fast it shakes (tremolo), Hz. */
+  rate: number;
+}
+
+/**
+ * Airframe rumble from `state.buffet`: the wing shaking near the stall, or chop on the floats at
+ * speed. Grows faster than the buffet so light chop stays in the background.
+ */
+export function buffetSound(s: AircraftState): BuffetSound {
+  const b = s.crashed ? 0 : Math.min(1, Math.max(0, s.buffet));
+  return { gain: 0.45 * b * Math.sqrt(b), freq: 90 + 70 * b, rate: 8 + 8 * b };
+}

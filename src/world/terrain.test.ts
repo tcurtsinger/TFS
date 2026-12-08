@@ -5,7 +5,10 @@ import { bakedTerrain } from './bakedTerrain.testutil';
 import { MANSFIELD_DAM } from './damGeometry';
 import { TerrainChunks } from './terrainChunks';
 import { geoToWorld } from '../core/geo';
-import { START } from '../aircraft/floatUltralight';
+import { FloatUltralight, START } from '../aircraft/floatUltralight';
+import type { World } from '../core/contracts';
+import { PHYSICS_DT } from '../core/loop';
+import { CalmWeather } from '../weather/calmWeather';
 
 /** Deterministic pseudo-random numbers in 0..1. */
 function rng(seed: number): () => number {
@@ -173,6 +176,42 @@ describe('baked Lake Travis terrain', async () => {
         const foot = onDam(f, toe - 4), past = onDam(f, toe + 20);
         expect(terrain.core.heightAt(foot.x, foot.z), f.toFixed(2)).toBeGreaterThan(terrain.core.heightAt(past.x, past.z) - 10);
       }
+    });
+
+    it('is named as a structure on its crest and face, and nowhere else', () => {
+      for (const f of along.filter((f) => f >= 0.15 && f <= 0.85)) {
+        for (const o of [0.5, crestWidth / 2, crestWidth + 5]) {
+          const p = onDam(f, o);
+          expect(terrain.structureAt(p.x, p.z), `${f.toFixed(2)} ${o}`).toBe('Mansfield Dam');
+        }
+        const lake = onDam(f, -30);
+        expect(terrain.structureAt(lake.x, lake.z)).toBeNull();
+      }
+      expect(terrain.structureAt(START.x, START.z)).toBeNull();
+      const hills = geoToWorld(30.42, -97.95);
+      expect(terrain.structureAt(hills.x, hills.z)).toBeNull();
+    });
+
+    it('is what a crash into its lake face is blamed on', () => {
+      const world: World = {
+        bounds: terrain.bounds,
+        heightAt: (x, z) => terrain.heightAt(x, z),
+        waterLevelAt: (x, z) => terrain.waterLevelAt(x, z),
+        isWater: (x, z) => terrain.waterLevelAt(x, z) !== null,
+        structureAt: (x, z) => terrain.structureAt(x, z),
+        update: () => {},
+      };
+      // 200 m up the lake from the middle of the dam, 15 m below the crest, flying straight at it.
+      const p = onDam(0.3, -200), q = onDam(0.3, 0);
+      const heading = Math.atan2(q.x - p.x, -(q.z - p.z));
+      const a = new FloatUltralight(world);
+      a.placeAt(world, p.x, p.z, heading, crest - 15);
+      a.state.velocity.set(Math.sin(heading) * 22, 0, -Math.cos(heading) * 22);
+      const calm = new CalmWeather();
+      const controls = { pitch: 0, roll: 0, yaw: 0, throttle: 0.7, brake: 0 };
+      for (let i = 0; i < 20 / PHYSICS_DT && !a.state.crashed; i++) a.step(PHYSICS_DT, controls, world, calm);
+      expect(a.state.crashed).toBe(true);
+      expect(a.state.crashReason).toMatch(/hit Mansfield Dam$/);
     });
 
     it('lets Lake Austin start at the foot of the spillway', () => {

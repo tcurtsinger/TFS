@@ -57,13 +57,16 @@ const enum B {
 const BONES = 9;
 
 /** Where the elbow goes for a hand at `hand`: two-bone IK in the plane of the shoulder, hand and pole. */
+const _u = new Vector3();
+const _w = new Vector3();
+
 export function elbowFor(shoulder: Vector3, hand: Vector3, pole: Vector3, upper = UPPER_ARM, fore = FOREARM, out = new Vector3()): Vector3 {
-  const u = new Vector3().subVectors(hand, shoulder);
+  const u = _u.subVectors(hand, shoulder);
   const d = Math.min(Math.max(u.length(), Math.abs(upper - fore) + 1e-3), upper + fore - 1e-3);
   u.normalize();
   const x = (upper * upper - fore * fore + d * d) / (2 * d);
   const h = Math.sqrt(Math.max(0, upper * upper - x * x));
-  const w = pole.clone().addScaledVector(u, -pole.dot(u));
+  const w = _w.copy(pole).addScaledVector(u, -pole.dot(u));
   if (w.lengthSq() < 1e-9) w.set(0, -1, 0).addScaledVector(u, u.y);
   w.normalize();
   return out.copy(shoulder).addScaledVector(u, x).addScaledVector(w, h);
@@ -89,39 +92,54 @@ export interface PilotJoints {
   legs: [Vector3, Vector3, Vector3][];
 }
 
-/** Work out the joints for the stick's grip (the glove's centre), the throttle and the rudder input. */
-export function pilotJoints(grip: Vector3, throttle: number, yaw: number): PilotJoints {
-  const tilt = leverTilt(throttle);
-  const knob = knobAt(tilt);
-  const wrists = [knob.clone().add(WRIST_FROM_KNOB), grip.clone().add(WRIST_FROM_GRIP)];
-  const arms = [0, 1].map((k) => {
-    const wrist = wrists[k];
+const three = (): [Vector3, Vector3, Vector3] => [new Vector3(), new Vector3(), new Vector3()];
+
+/** Joints to fill in (pilotJoints). */
+export function emptyJoints(): PilotJoints {
+  return { arms: [three(), three()], knob: new Vector3(), leverTilt: 0, legs: [three(), three()] };
+}
+
+/**
+ * Work out the joints for the stick's grip (the glove's centre), the throttle and the rudder input,
+ * into `out` (new joints unless given: the rig reuses its own each frame).
+ */
+export function pilotJoints(grip: Vector3, throttle: number, yaw: number, out = emptyJoints()): PilotJoints {
+  out.leverTilt = leverTilt(throttle);
+  knobAt(out.leverTilt, out.knob);
+  for (const k of [0, 1]) {
+    const [s, e, w] = out.arms[k];
+    s.copy(SHOULDER[k]);
+    if (k === 0) w.copy(out.knob).add(WRIST_FROM_KNOB);
+    else w.copy(grip).add(WRIST_FROM_GRIP);
     // The forearm can't reach past the hand: pull the wrist in along the arm if it would.
-    const s = SHOULDER[k], reach = UPPER_ARM + FOREARM - 0.002;
-    if (wrist.distanceTo(s) > reach) wrist.sub(s).setLength(reach).add(s);
-    return [s.clone(), elbowFor(s, wrist, ELBOW_POLE[k]), wrist] as [Vector3, Vector3, Vector3];
-  });
+    const reach = UPPER_ARM + FOREARM - 0.002;
+    if (w.distanceTo(s) > reach) w.sub(s).setLength(reach).add(s);
+    elbowFor(s, w, ELBOW_POLE[k], UPPER_ARM, FOREARM, e);
+  }
   const y = Math.min(1, Math.max(-1, yaw));
-  const legs = [0, 1].map((k) => {
+  for (const k of [0, 1]) {
     const side = k === 0 ? -1 : 1;
+    const [h, knee, ankle] = out.legs[k];
     // Right rudder: the right foot pushes forward (−z), the left comes back; the knees bend to suit.
-    const ankle = ANKLE[k].clone();
+    h.copy(HIP[k]);
+    ankle.copy(ANKLE[k]);
     ankle.z -= side * y * PEDAL_TRAVEL;
-    return [HIP[k].clone(), elbowFor(HIP[k], ankle, KNEE_POLE[k], THIGH, SHIN), ankle] as [Vector3, Vector3, Vector3];
-  });
-  return { arms, knob, leverTilt: tilt, legs };
+    elbowFor(h, ankle, KNEE_POLE[k], THIGH, SHIN, knee);
+  }
+  return out;
 }
 
 const _q = new Quaternion();
 const _a = new Vector3();
 const _b = new Vector3();
+const _p = new Vector3();
 const _m = new Matrix4();
 
 /** The matrix that carries segment a0→b0 onto a1→b1 (turning about a0, then moving a0 to a1). */
 function segmentMatrix(a0: Vector3, b0: Vector3, a1: Vector3, b1: Vector3, out: Matrix4): Matrix4 {
   _q.setFromUnitVectors(_a.subVectors(b0, a0).normalize(), _b.subVectors(b1, a1).normalize());
   out.makeRotationFromQuaternion(_q);
-  const p = a0.clone().applyMatrix4(out);
+  const p = _p.copy(a0).applyMatrix4(out);
   return out.setPosition(a1.x - p.x, a1.y - p.y, a1.z - p.z);
 }
 
@@ -129,14 +147,15 @@ export class PilotRig {
   readonly mesh: SkinnedMesh;
   private readonly bones: Bone[];
   private readonly rest: PilotJoints;
-  /** The joints as last posed. */
-  joints: PilotJoints;
+  /** The joints as last posed (filled in again each pose). */
+  readonly joints: PilotJoints;
 
   /** `restGrip`: the stick's glove with the stick centred. */
   constructor(material: Material, restGrip: Vector3) {
     // Rest: stick centred, lever upright, feet even; the pieces are built there.
-    this.rest = pilotJoints(restGrip, (LEVER_IDLE - 0) / (LEVER_IDLE - LEVER_FULL), 0);
-    this.joints = this.rest;
+    const restThrottle = LEVER_IDLE / (LEVER_IDLE - LEVER_FULL);
+    this.rest = pilotJoints(restGrip, restThrottle, 0);
+    this.joints = pilotJoints(restGrip, restThrottle, 0);
     const r = this.rest;
     const pieces: BufferGeometry[] = [];
     // Where the tagged pieces (the jacket) land in the merged mesh, for setJacket.
@@ -210,7 +229,7 @@ export class PilotRig {
 
   /** Pose for the stick's grip (glove centre, body metres), the throttle (0..1) and rudder (−1..1). */
   pose(grip: Vector3, throttle: number, yaw: number): void {
-    const j = (this.joints = pilotJoints(grip, throttle, yaw));
+    const j = pilotJoints(grip, throttle, yaw, this.joints);
     const r = this.rest;
     const set = (bone: B, m: Matrix4) => {
       this.bones[bone].matrix.copy(m);

@@ -93,7 +93,9 @@ export class ThermalClouds {
           vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
           vec3 world = iCenter + (right * position.x + up * position.y) * iSize;
           vUv = position.xy;
-          vAlpha = iAlpha;
+          // Fade a puff as the camera nears its middle: a flat card would vanish all at once when the
+          // camera passes through it, so leaving a cloud would pop from white to clear sky.
+          vAlpha = iAlpha * smoothstep(0.4 * iSize, 1.2 * iSize, distance(iCenter, cameraPosition));
           vY = world.y;
           vBase = iBase;
           vec4 mvPosition = viewMatrix * vec4(world, 1.0);
@@ -134,9 +136,10 @@ export class ThermalClouds {
           float lit = clamp(0.25 * (0.5 + 0.5 * vUv.y) + 0.85 * tall, 0.0, 1.0);
           vec3 color = mix(vec3(0.42, 0.46, 0.53), vec3(1.25, 1.24, 1.2), lit);
           gl_FragColor = vec4(color, a);
-          #include <fog_fragment>
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          // Haze last, as three.js's own materials do, so far clouds fade to the same blue as the hills.
+          #include <fog_fragment>
         }`,
     });
     this.object = new Mesh(g, material);

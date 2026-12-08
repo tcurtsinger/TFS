@@ -3,6 +3,7 @@ import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight } from './aircraft/floatUltralight';
+import { CalmWeather } from './weather/calmWeather';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -26,6 +27,7 @@ const input = new GameInput(renderer.domElement);
 const ctx: GameContext = {
   scene,
   world,
+  weather: new CalmWeather(),
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),
@@ -49,6 +51,7 @@ let fps = 60;
 
 startLoop({
   frame(dt) {
+    ctx.aircraft.clearEvents();
     ctx.input.update(dt);
     const a = ctx.input.actions;
     if (a.togglePause) paused = !paused;
@@ -57,7 +60,9 @@ startLoop({
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
   },
   step(dt) {
-    if (!paused) ctx.aircraft.step(dt, ctx.input.controls, ctx.world);
+    if (paused) return;
+    ctx.weather.step(dt);
+    ctx.aircraft.step(dt, ctx.input.controls, ctx.world, ctx.weather);
   },
   render(alpha, dt) {
     ctx.aircraft.interpolate(paused ? 1 : alpha);

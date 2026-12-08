@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3, type PerspectiveCamera } from 'three';
+import type { AircraftEvent, Weather } from '../core/contracts';
 import type { Controls, World } from '../core/contracts';
 import { FloatUltralight, START } from './floatUltralight';
 import { PHYSICS_DT } from '../core/loop';
 import { liftCoefficient } from './aero';
+import { CalmWeather } from '../weather/calmWeather';
+
+const calm = new CalmWeather();
 
 const KT = 1.943844;
 const FPM = 196.85;
@@ -27,11 +31,27 @@ function controls(c: Partial<Controls> = {}): Controls {
   return { pitch: 0, roll: 0, yaw: 0, throttle: 0.7, brake: 0, ...c };
 }
 
-function fly(a: FloatUltralight, w: World, seconds: number, c: Controls | ((t: number) => Controls), each?: (t: number) => void) {
+/** Steady air: `v` is the air's velocity (toward), world frame. */
+class SteadyWeather implements Weather {
+  readonly surfaceWind = { from: 0, speed: 0 };
+  constructor(private readonly v: Vector3) {}
+  windAt(_x: number, _y: number, _z: number, out: Vector3): Vector3 {
+    return out.copy(this.v);
+  }
+  step(): void {}
+}
+
+/** Flies with fixed steps; collects every event (the game clears them each frame). */
+function fly(
+  a: FloatUltralight, w: World, seconds: number, c: Controls | ((t: number) => Controls),
+  each?: (t: number) => void, weather: Weather = calm, events?: AircraftEvent[],
+) {
   const n = Math.round(seconds / PHYSICS_DT);
   for (let i = 0; i < n; i++) {
     const t = i * PHYSICS_DT;
-    a.step(PHYSICS_DT, typeof c === 'function' ? c(t) : c, w);
+    a.clearEvents();
+    a.step(PHYSICS_DT, typeof c === 'function' ? c(t) : c, w, weather);
+    events?.push(...a.events);
     each?.(t);
   }
 }
@@ -198,5 +218,84 @@ describe('FloatUltralight on the water', () => {
     a.state.velocity.copy(new Vector3(20, 0, 0));
     fly(a, w, 30, controls({ throttle: 0.7 }));
     expect(a.state.crashed).toBe(true);
+  });
+});
+
+describe('FloatUltralight events', () => {
+  it('reports liftoff on the takeoff run', () => {
+    const { w, a } = setup();
+    a.placeAt(w, 0, 0, 0);
+    const ev: AircraftEvent[] = [];
+    fly(a, w, 25, (t) => controls({ throttle: 1, pitch: t > 6 ? 0.35 : 0.1 }), undefined, calm, ev);
+    const lift = ev.filter((e) => e.type === 'liftoff');
+    expect(lift.length).toBeGreaterThanOrEqual(1);
+    expect(lift[0].airspeed * KT).toBeGreaterThan(22);
+  });
+
+  it('reports a touchdown on the water with the values at that moment', () => {
+    const { w, a } = setup();
+    a.state.position.y = 196 + 40;
+    const ev: AircraftEvent[] = [];
+    fly(a, w, 90, (t) => controls({ throttle: t < 10 ? 0.45 : 0.3, pitch: a.state.altitudeAGL < 3 ? 0.35 : 0.05 }), undefined, calm, ev);
+    const td = ev.find((e) => e.type === 'touchdown');
+    expect(td).toBeDefined();
+    if (td?.type !== 'touchdown') return;
+    expect(td.onWater).toBe(true);
+    expect(td.sinkRate).toBeGreaterThan(0);
+    expect(td.sinkRate).toBeLessThan(3.5);
+    expect(Math.abs(td.bank)).toBeLessThan(0.2);
+    expect(td.airspeed * KT).toBeGreaterThan(15);
+    expect(ev.some((e) => e.type === 'crash')).toBe(false);
+  });
+
+  it('reports a crash with the impact values and shows the wreck at rest', () => {
+    const { w, a } = setup();
+    a.state.position.y = 196 + 1.3 + 2;
+    a.state.velocity.set(0, -8, -20);
+    const ev: AircraftEvent[] = [];
+    fly(a, w, 2, controls({ throttle: 0 }), undefined, calm, ev);
+    const crash = ev.find((e) => e.type === 'crash');
+    expect(crash).toBeDefined();
+    if (crash?.type !== 'crash') return;
+    expect(crash.reason).toBe(a.state.crashReason);
+    expect(crash.verticalSpeed).toBeLessThan(-3.5);
+    expect(crash.airspeed).toBeGreaterThan(15);
+    expect(a.state.airspeed).toBe(0);
+    expect(a.state.verticalSpeed).toBe(0);
+    expect(ev.filter((e) => e.type === 'crash')).toHaveLength(1);
+  });
+
+  it('starts with no events, and clearEvents empties them', () => {
+    const { w, a } = setup();
+    expect(a.events).toHaveLength(0);
+    a.placeAt(w, 0, 0, 0, 196 + 1.3 + 0.5);
+    fly(a, w, 3, controls({ throttle: 0 }));
+    a.clearEvents();
+    expect(a.events).toHaveLength(0);
+  });
+});
+
+describe('FloatUltralight in wind', () => {
+  it('flies on airspeed: a 10 kn headwind slows it over the ground, not through the air', () => {
+    const { w, a } = setup();
+    // START heading is 342°; the air moves toward 162° (a headwind).
+    const h = START.heading + Math.PI;
+    const wind = new Vector3(Math.sin(h), 0, -Math.cos(h)).multiplyScalar(10 / KT);
+    fly(a, w, 60, controls({ throttle: 0.7 }), undefined, new SteadyWeather(wind));
+    const s = a.state;
+    const ground = Math.hypot(s.velocity.x, s.velocity.z);
+    expect(s.crashed).toBe(false);
+    expect(s.airspeed * KT).toBeGreaterThan(30);
+    expect((s.airspeed - ground) * KT).toBeGreaterThan(7);
+    expect((s.airspeed - ground) * KT).toBeLessThan(13);
+  });
+
+  it('climbs in rising air', () => {
+    const calmRun = setup();
+    fly(calmRun.a, calmRun.w, 30, controls({ throttle: 0.5 }));
+    const lift = setup();
+    fly(lift.a, lift.w, 30, controls({ throttle: 0.5 }), undefined, new SteadyWeather(new Vector3(0, 1.5, 0)));
+    const gained = lift.a.state.position.y - calmRun.a.state.position.y;
+    expect(gained).toBeGreaterThan(30);
   });
 });

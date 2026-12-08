@@ -11,7 +11,7 @@
  *    omega = (q, -r, -p); torque = (M, -N, -L).
  */
 import { Quaternion, Vector3, Euler } from 'three';
-import type { Aircraft, AircraftState, Controls, World } from '../core/contracts';
+import type { Aircraft, AircraftEvent, AircraftState, Controls, Weather, World } from '../core/contracts';
 import { ULTRALIGHT as U, AIR_DENSITY, GRAVITY } from './ultralightConfig';
 import { dragCoefficient, groundEffectFactor, liftCoefficient, stallFactor } from './aero';
 import { buildUltralightModel, type UltralightModel } from './ultralightModel';
@@ -30,8 +30,6 @@ export const START = {
 export interface FloatUltralightOptions {
   /** Forgiving yaw damper (keeps the slip ball centered). On by default. */
   assists?: boolean;
-  /** Steady wind, world frame, m/s (the direction the air moves toward). */
-  wind?: Vector3;
 }
 
 interface ContactPoint {
@@ -97,8 +95,21 @@ export class FloatUltralight implements Aircraft {
     return this.model.root;
   }
 
+  get events(): readonly AircraftEvent[] {
+    return this._events;
+  }
+
+  clearEvents(): void {
+    this._events.length = 0;
+  }
+
   private readonly assists: boolean;
-  private readonly wind: Vector3;
+  /** Air velocity at the CG this step (from the weather). */
+  private readonly wind = new Vector3();
+  private readonly _events: AircraftEvent[] = [];
+  /** Seconds since any float touched; liftoff is declared after a short time clear. */
+  private sinceContact = 0;
+  private airborne = true;
   private readonly contacts: ContactPoint[] = [];
   private readonly prevPos = new Vector3();
   private readonly prevQuat = new Quaternion();
@@ -107,7 +118,6 @@ export class FloatUltralight implements Aircraft {
 
   constructor(world: World, options: FloatUltralightOptions = {}) {
     this.assists = options.assists ?? true;
-    this.wind = options.wind?.clone() ?? new Vector3();
     for (const side of [-1, 1]) {
       for (const p of U.floats.points) {
         this.contacts.push({
@@ -136,6 +146,9 @@ export class FloatUltralight implements Aircraft {
     s.crashed = false;
     s.crashReason = '';
     for (const c of this.contacts) c.wet = false;
+    this.airborne = true;
+    this.sinceContact = 0;
+    this.wind.set(0, 0, 0);
     this.prevPos.copy(s.position);
     this.prevQuat.copy(s.quaternion);
     this.updateDerived(world, 0);
@@ -153,13 +166,16 @@ export class FloatUltralight implements Aircraft {
     s.crashed = false;
     s.crashReason = '';
     for (const c of this.contacts) c.wet = false;
+    this.airborne = airborneAltitude !== undefined;
+    this.sinceContact = 0;
+    this.wind.set(0, 0, 0);
     this.prevPos.copy(s.position);
     this.prevQuat.copy(s.quaternion);
     this.updateDerived(world, 0);
     this.interpolate(1);
   }
 
-  step(dt: number, controls: Controls, world: World): void {
+  step(dt: number, controls: Controls, world: World, weather: Weather): void {
     const s = this.state;
     if (s.crashed) return;
     this.prevPos.copy(s.position);
@@ -173,6 +189,7 @@ export class FloatUltralight implements Aircraft {
 
     // --- Air-relative velocity in body axes -------------------------------------------------
     _qInv.copy(s.quaternion).invert();
+    weather.windAt(s.position.x, s.position.y, s.position.z, this.wind);
     _vb.copy(s.velocity).sub(this.wind).applyQuaternion(_qInv);
     const V = _vb.length();
     const fwdSpeed = -_vb.z;
@@ -255,7 +272,7 @@ export class FloatUltralight implements Aircraft {
     _force.y -= U.mass * GRAVITY;
     _torqueWorld.set(0, 0, 0);
 
-    const wasCrashed = this.applyContacts(world, yawIn, _force, _torqueWorld);
+    const wasCrashed = this.applyContacts(world, yawIn, _force, _torqueWorld, dt);
     if (wasCrashed) return;
 
     // Torque in body axes: aero (converted) + contacts (world -> body) + a little rate damping.
@@ -313,7 +330,7 @@ export class FloatUltralight implements Aircraft {
    * Float contacts with water and land, plus structural strike checks.
    * Adds to `force` (world) and `torque` (world, about the CG). Returns true if this step crashed.
    */
-  private applyContacts(world: World, yawIn: number, force: Vector3, torque: Vector3): boolean {
+  private applyContacts(world: World, yawIn: number, force: Vector3, torque: Vector3, dt: number): boolean {
     const s = this.state;
     const F = U.floats;
     const lim = U.limits;
@@ -330,8 +347,8 @@ export class FloatUltralight implements Aircraft {
       _pWorld.set(sp.x, sp.y, sp.z).applyQuaternion(s.quaternion).add(s.position);
       const water = world.waterLevelAt(_pWorld.x, _pWorld.z);
       const ground = world.heightAt(_pWorld.x, _pWorld.z);
-      if (_pWorld.y < ground) return this.crash(`The ${sp.name} hit the ground`);
-      if (water !== null && _pWorld.y < water) return this.crash(`The ${sp.name} hit the water`);
+      if (_pWorld.y < ground) return this.crash(world, `The ${sp.name} hit the ground`);
+      if (water !== null && _pWorld.y < water) return this.crash(world, `The ${sp.name} hit the water`);
     }
 
     let anyContact = false;
@@ -349,7 +366,7 @@ export class FloatUltralight implements Aircraft {
         // --- On the water ---
         const depth = water - _pWorld.y;
         if (!c.wet && _vPoint.y < -lim.touchdownSink) {
-          return this.crash('Touched down too hard');
+          return this.crash(world, 'Touched down too hard');
         }
         c.wet = true;
         anyContact = true;
@@ -367,12 +384,12 @@ export class FloatUltralight implements Aircraft {
         // Water rudders (linked to the rudder pedals) push the sterns sideways.
         if (c.stern) _hydro.addScaledVector(_rightFlat, -F.waterRudder * yawIn * clamp(vFwd, -2, 8) * wet);
         if (c.bow && depth > 0.45 && vFwd > lim.waterFastSpeed) {
-          return this.crash('The floats dug in and flipped');
+          return this.crash(world, 'The floats dug in and flipped');
         }
       } else if (_pWorld.y < ground) {
         // --- On dry land: floats only survive a slow slide ---
         const depth = ground - _pWorld.y;
-        if (s.velocity.length() > lim.landSpeed) return this.crash('Floats hit dry land');
+        if (s.velocity.length() > lim.landSpeed) return this.crash(world, 'Floats hit dry land');
         c.wet = true;
         anyContact = true;
         _tmp.y += 20_000 * depth - 2_000 * Math.min(0, _vPoint.y);
@@ -393,26 +410,76 @@ export class FloatUltralight implements Aircraft {
       }
     }
 
+    const pitch = this.pitchAngle();
+    const bank = this.bankAngle();
     if (onWater && s.velocity.length() > lim.waterFastSpeed) {
-      _tmp.set(0, 0, -1).applyQuaternion(s.quaternion);
-      const pitch = Math.asin(clamp(_tmp.y, -1, 1));
-      _tmp.set(1, 0, 0).applyQuaternion(s.quaternion);
-      const bank = Math.asin(clamp(_tmp.y, -1, 1));
-      if (Math.abs(bank) > lim.waterBank) return this.crash('A wing float caught the water');
-      if (pitch < lim.waterNoseDown) return this.crash('The bows dug in');
+      if (Math.abs(bank) > lim.waterBank) return this.crash(world, 'A wing float caught the water');
+      if (pitch < lim.waterNoseDown) return this.crash(world, 'The bows dug in');
+    }
+
+    // Touchdown / liftoff events (a short time clear of the surface counts as airborne).
+    if (anyContact) {
+      if (this.airborne) {
+        this._events.push({
+          type: 'touchdown',
+          sinkRate: -s.velocity.y,
+          airspeed: _vb.copy(s.velocity).sub(this.wind).length(),
+          pitch,
+          bank,
+          x: s.position.x,
+          z: s.position.z,
+          onWater,
+        });
+      }
+      this.airborne = false;
+      this.sinceContact = 0;
+    } else {
+      this.sinceContact += dt;
+      if (!this.airborne && this.sinceContact > 0.3) {
+        this.airborne = true;
+        this._events.push({
+          type: 'liftoff',
+          airspeed: _vb.copy(s.velocity).sub(this.wind).length(),
+          x: s.position.x,
+          z: s.position.z,
+        });
+      }
     }
     s.onGround = anyContact;
     return false;
   }
 
-  private crash(reason: string): true {
+  /** Nose above the horizon, rad. */
+  private pitchAngle(): number {
+    _tmp.set(0, 0, -1).applyQuaternion(this.state.quaternion);
+    return Math.asin(clamp(_tmp.y, -1, 1));
+  }
+
+  /** Right wing down positive, rad. */
+  private bankAngle(): number {
+    _tmp.set(1, 0, 0).applyQuaternion(this.state.quaternion);
+    return -Math.asin(clamp(_tmp.y, -1, 1));
+  }
+
+  private crash(world: World, reason: string): true {
     const s = this.state;
+    this._events.push({
+      type: 'crash',
+      reason,
+      airspeed: _vb.copy(s.velocity).sub(this.wind).length(),
+      verticalSpeed: s.velocity.y,
+      x: s.position.x,
+      z: s.position.z,
+    });
     s.crashed = true;
     s.crashReason = reason;
     s.velocity.set(0, 0, 0);
     this.omega.set(0, 0, 0);
-    s.stallWarning = false;
     s.rpm = 0;
+    this.wind.set(0, 0, 0);
+    // Readouts show the wreck at rest; the crash event keeps the impact values.
+    this.updateDerived(world, 0);
+    s.stallWarning = false;
     return true;
   }
 

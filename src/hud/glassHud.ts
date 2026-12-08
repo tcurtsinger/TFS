@@ -11,6 +11,7 @@ import type { AircraftState, World } from '../core/contracts';
 import { FEET_PER_METER, KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { onSettingsChange, settings } from '../core/settings';
 import { firstKey, keys, onKeysChange } from '../input/keyBindings';
+import { slipBall } from '../core/slip';
 
 /** Airspeed bands, knots: stall, top of the normal range, never-exceed. Display only. */
 const BANDS_KN = { vs0: 24, vno: 45, vne: 55 };
@@ -20,8 +21,6 @@ const RPM_SCALE = 7000;
 const RPM_RED = 6500;
 /** Below this height above the surface the AGL readout turns cyan, ft. */
 const LOW_AGL_FT = 150;
-/** Slip ball full deflection at this sideslip, rad (~10°). */
-const SLIP_FULL = 0.17;
 
 export const FRAME_W = 1600;
 export const FRAME_H = 900;
@@ -130,7 +129,7 @@ export class GlassHud {
         <text class="g-lbl" data-vsi-unit x="8" text-anchor="middle" style="font-size:12px">FPM</text>
       </svg>
 
-      <svg class="g-svg" style="left:calc(50% - 80px); top:calc(100% - 158px)" width="160" height="40">
+      <svg class="g-svg" data-slip style="left:calc(50% - 80px); top:calc(100% - 158px)" width="160" height="40">
         <rect class="g-bg" y="8" width="160" height="24" rx="12"/>
         <line x1="68" x2="68" y1="8" y2="32" stroke="#fff" stroke-width="2"/>
         <line x1="92" x2="92" y1="8" y2="32" stroke="#fff" stroke-width="2"/>
@@ -238,8 +237,10 @@ export class GlassHud {
 
     // ---- slip ball: sits on the side to step on (β+ = air from the right → ball right) ----
     this.slip += (s.sideslip - this.slip) * 0.2;
-    const ball = 80 + Math.max(-1, Math.min(1, this.slip / SLIP_FULL)) * 62;
+    const ball = 80 + slipBall(this.slip) * 62;
     this.attr('ball', 'cx', ball.toFixed(1));
+    // From the cockpit, the pod's inclinometer shows it instead (and the ball would sit on the pod).
+    this.toggle('slip', 'g-off', x.cameraMode === 'cockpit');
 
     // ---- engine strip ----
     this.setText('thr', String(Math.round(s.throttle * 100)));

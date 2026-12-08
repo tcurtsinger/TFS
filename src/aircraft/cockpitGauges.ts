@@ -1,12 +1,13 @@
 /**
  * The three round gauges on the instrument pod in front of the pilot: airspeed, altitude and engine
- * rpm, with a fuel bar. Drawn on a canvas that the model shows as a texture; the dial faces are drawn
+ * rpm, with a fuel bar, and an inclinometer (slip ball) under them. Drawn on a canvas that the model shows as a texture; the dial faces are drawn
  * once and only the needles each refresh. Needle angles are pure functions (tested); angles are
  * clockwise from 12 o'clock, rad.
  */
 import { CanvasTexture, SRGBColorSpace } from 'three';
 import type { AircraftState } from '../core/contracts';
 import { FEET_PER_METER, KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
+import { SLIP_SETTLE, slipBall } from '../core/slip';
 import { ULTRALIGHT as U } from './ultralightConfig';
 
 export type SpeedUnits = 'kn' | 'mph';
@@ -38,11 +39,31 @@ export function tachAngle(rpm: number): number {
   return TACH_FROM + (Math.max(0, Math.min(TACH_MAX, rpm)) / TACH_MAX) * TACH_SWEEP;
 }
 
-/** Canvas size, px. Three dials across, a fuel bar at the right. */
+/** Canvas size, px: three dials across with a fuel bar at the right, the inclinometer below them. */
 const W = 512;
-const H = 160;
+const DIAL_H = 160;
+const H = 200;
+/** Width over height, for the pod's face. */
+export const GAUGES_ASPECT = W / H;
 const R = 72;
 const DIALS = [80, 240, 400];
+
+/**
+ * The inclinometer: a glass tube bowed like a smile under the altimeter, the ball resting at its
+ * lowest point and rolling up toward an end as it deflects. Canvas px.
+ */
+const TUBE = { cx: DIALS[1], half: 104, low: 186, sag: 11, width: 22, ball: 9.5 } as const;
+/** The tube's circle: its radius, and its centre's height (above the tube). */
+const TUBE_R = (TUBE.half * TUBE.half + TUBE.sag * TUBE.sag) / (2 * TUBE.sag);
+const TUBE_CY = TUBE.low - TUBE_R;
+/** How far along the tube the ball can roll from the middle, px (stopping a ball short of the ends). */
+const BALL_TRAVEL = TUBE.half - TUBE.width / 2 - 2;
+
+/** The ball's centre on the canvas for a deflection of −1 (left) to 1 (right). */
+export function inclinometerBall(deflection: number): { x: number; y: number } {
+  const a = (Math.max(-1, Math.min(1, deflection)) * BALL_TRAVEL) / TUBE_R;
+  return { x: TUBE.cx + TUBE_R * Math.sin(a), y: TUBE_CY + TUBE_R * Math.cos(a) };
+}
 /** Seconds between redraws: often in the cockpit view, rarely when the pod is far off. */
 const LIVE_EVERY = 1 / 15;
 const IDLE_EVERY = 1;
@@ -53,6 +74,8 @@ export class CockpitGauges {
   private face: HTMLCanvasElement | null = null;
   private faceUnits: SpeedUnits | null = null;
   private since = Infinity;
+  /** The ball's sideslip, lagging the aircraft's a little as a ball in fluid does, rad. */
+  private slip = 0;
 
   /** Null where there is no DOM (tests). */
   static create(): CockpitGauges | null {
@@ -71,6 +94,7 @@ export class CockpitGauges {
   }
 
   update(dt: number, s: AircraftState, units: SpeedUnits, live: boolean): void {
+    this.slip += (s.sideslip - this.slip) * (1 - Math.exp(-dt / SLIP_SETTLE));
     this.since += dt;
     if (this.since < (live ? LIVE_EVERY : IDLE_EVERY)) return;
     this.since = 0;
@@ -87,16 +111,26 @@ export class CockpitGauges {
     needle(c, DIALS[1], alt.long, R * 0.8, 3.5);
     needle(c, DIALS[2], tachAngle(s.rpm), R * 0.78, 4);
     // Fuel: a bar that empties downward, amber under a quarter.
-    const top = 22, bottom = H - 22, x = 474;
+    const top = 22, bottom = DIAL_H - 22, x = 474;
     const level = bottom - (bottom - top) * Math.max(0, Math.min(1, s.fuel));
     c.fillStyle = s.fuel < 0.25 ? '#f0a020' : '#3ccf6a';
     c.fillRect(x + 4, level, 18, bottom - level);
+    // The ball, black in the tube.
+    const ball = inclinometerBall(slipBall(this.slip));
+    c.fillStyle = '#0b0b0c';
+    c.beginPath();
+    c.arc(ball.x, ball.y, TUBE.ball, 0, 2 * Math.PI);
+    c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.35)';
+    c.beginPath();
+    c.arc(ball.x - 3, ball.y - 3.5, 2.6, 0, 2 * Math.PI);
+    c.fill();
     this.texture.needsUpdate = true;
   }
 }
 
 function needle(c: CanvasRenderingContext2D, cx: number, angle: number, length: number, width: number): void {
-  const cy = H / 2;
+  const cy = DIAL_H / 2;
   const sx = Math.sin(angle), sy = -Math.cos(angle);
   c.strokeStyle = '#f4f4ee';
   c.lineCap = 'round';
@@ -117,7 +151,7 @@ function drawFaces(units: SpeedUnits): HTMLCanvasElement {
   canvas.width = W;
   canvas.height = H;
   const c = canvas.getContext('2d')!;
-  const cy = H / 2;
+  const cy = DIAL_H / 2;
   // Panel: dark grey with a slight sheen.
   const g = c.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#3a3d42');
@@ -204,12 +238,36 @@ function drawFaces(units: SpeedUnits): HTMLCanvasElement {
   // Fuel bar frame.
   c.strokeStyle = '#8d9198';
   c.lineWidth = 2;
-  c.strokeRect(476, 21, 22, H - 42);
+  c.strokeRect(476, 21, 22, DIAL_H - 42);
   c.fillStyle = '#b8bcc2';
   c.font = '600 12px system-ui, sans-serif';
   c.textAlign = 'center';
   c.fillText('FUEL', 487, 12);
   c.fillStyle = '#0d0e10';
-  c.fillRect(477, 22, 20, H - 44);
+  c.fillRect(477, 22, 20, DIAL_H - 44);
+
+  // Inclinometer: a bowed glass tube of pale fluid, a dark rim, and the two wires the ball sits
+  // between when the flight is balanced.
+  const tube = (width: number, style: string) => {
+    c.strokeStyle = style;
+    c.lineWidth = width;
+    c.lineCap = 'round';
+    c.beginPath();
+    const a = Math.asin(TUBE.half / TUBE_R);
+    c.arc(TUBE.cx, TUBE_CY, TUBE_R, Math.PI / 2 + a, Math.PI / 2 - a, true);
+    c.stroke();
+  };
+  tube(TUBE.width + 5, '#6d7178');
+  tube(TUBE.width, '#d9dccb');
+  tube(TUBE.width * 0.35, 'rgba(255,255,255,0.35)');
+  const mid = inclinometerBall(0);
+  c.strokeStyle = '#1d1e21';
+  c.lineWidth = 2;
+  for (const dx of [-TUBE.ball - 2.5, TUBE.ball + 2.5]) {
+    c.beginPath();
+    c.moveTo(mid.x + dx, mid.y - TUBE.width / 2 - 1);
+    c.lineTo(mid.x + dx, mid.y + TUBE.width / 2 + 1);
+    c.stroke();
+  }
   return canvas;
 }

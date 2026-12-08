@@ -3,7 +3,8 @@ import { Box3, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { buildUltralightModel } from './ultralightModel';
 import { ULTRALIGHT as U } from './ultralightConfig';
 import { AILERON_MAX, ELEVATOR_MAX, RUDDER_MAX, surfaceAngles } from './controlSurfaces';
-import { altimeterAngles, asiAngle, tachAngle } from './cockpitGauges';
+import { altimeterAngles, asiAngle, inclinometerBall, tachAngle } from './cockpitGauges';
+import { SLIP_FULL, slipBall } from '../core/slip';
 
 /** World position of the part's vertex farthest along `dir` (e.g. a trailing edge). */
 function extreme(o: Object3D, dir: Vector3): Vector3 {
@@ -152,5 +153,18 @@ describe('cockpit gauges', () => {
     expect(tachAngle(0)).toBeCloseTo((-135 * Math.PI) / 180);
     expect(tachAngle(8_000)).toBeCloseTo((135 * Math.PI) / 180);
     expect(tachAngle(4_000)).toBeCloseTo(0);
+  });
+
+  it('rolls the inclinometer ball the way the HUD ball goes, up the bowed tube', () => {
+    // Air from the right (β+): step on the right pedal, ball right; full at SLIP_FULL, then clamped.
+    expect(slipBall(SLIP_FULL / 2)).toBeCloseTo(0.5);
+    expect(slipBall(-1)).toBe(-1);
+    const mid = inclinometerBall(0), right = inclinometerBall(slipBall(0.1)), left = inclinometerBall(-1);
+    expect(right.x).toBeGreaterThan(mid.x + 30);
+    // At rest in the middle, the lowest point (canvas y grows downward); both ways alike.
+    expect(right.y).toBeLessThan(mid.y);
+    expect(left.y).toBeLessThan(mid.y);
+    expect(inclinometerBall(1).x - mid.x).toBeCloseTo(mid.x - left.x);
+    expect(inclinometerBall(1.5)).toEqual(inclinometerBall(1));
   });
 });

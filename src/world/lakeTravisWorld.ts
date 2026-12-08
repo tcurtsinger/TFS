@@ -112,9 +112,9 @@ export class LakeTravisWorld implements World {
 
     this.ground = terrainMaterial(photos);
     const ground = this.ground.material;
-    // 1 km chunks at 16, 32, 64, 128, 256 m.
+    // 1 km chunks at 8, 16, 32, 64, 128, 256 m (the lidar's 8 m cells only near the camera).
     this.coreChunks = new TerrainChunks(core, meta.lakes, ground, {
-      chunkCells: 64, lodDistances: [1_500, 3_500, 7_000, 14_000],
+      chunkCells: 1_024 / core.cell, lodDistances: [800, 1_500, 3_500, 7_000, 14_000],
     });
     // 4 km chunks at 64, 128, 256 m, with a hole where the core is.
     this.ringChunks = new TerrainChunks(ring, meta.lakes, ground, {

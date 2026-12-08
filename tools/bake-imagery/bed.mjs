@@ -1,17 +1,19 @@
 /**
- * Painting Lake Travis's dry bed over the aerial photo (used by bake.mjs). The photos show the lake
- * about 7 m higher than our 644 ft: where they show water over ground that is dry for us, the bed
- * gets the color of the real exposed bank, with a darker wet band at the waterline; under our water
- * the photo (glint, seams between flights) gives way to a plain bed that darkens with depth.
+ * Painting Lake Travis's bed over the aerial photos (used by the photo bakes). Under our water the
+ * photo (its own lake, glint, seams between flights, banks it shows dry) gives way to a plain bed
+ * that darkens with depth. Where a photo's lake stands higher than ours and shows water over ground
+ * that is dry for us, the bed gets the color of the real exposed bank, with a darker wet band at the
+ * waterline. (With our lake full, at 681 ft, both photo sets have theirs lower: only the first.)
  */
 import { LAKE_ID, sampleGrid } from './terrain.mjs';
 
 /**
- * Height above the lake level (m) up to which the photo shows water everywhere, and above which it
- * shows none. In between, the photo's own color decides. Measured on the dry bed: water-colored
- * pixels hold at ~70% (as over deep water) up to +5 m and drop to the land's ~8% by +8 m.
+ * Where the USGS photos' own lake stands (m): they show water everywhere up to `all` and none above
+ * `none`; in between the photo's own color decides. Measured on the bank with our lake at 644 ft
+ * (196.23 m): water-colored pixels hold at ~70% (as over deep water) up to +5 m and drop to the
+ * land's ~8% by +8 m, so their lake is at ~667 ft.
  */
-export const LAKE_IN_PHOTO = { all: 5, none: 8 };
+export const LAKE_IN_PHOTO = { all: 201.2, none: 204.2 };
 /** sRGB colors measured on the photo: exposed bank (+8.5 to +10.5 m) and the wet band. */
 export const BANK_DRY = [150, 148, 134];
 const BANK_WET = [104, 100, 88];
@@ -22,16 +24,18 @@ const BANK_WET = [104, 100, 88];
 export const BED_DEEP = [58, 74, 76];
 
 /**
- * Where the photo shows the lake over ground above our level, paint dry bed into `rgb` (in place).
- * `inPhoto` is where the photo's own lake stands over ours (LAKE_IN_PHOTO for the USGS tiles).
- * Returns true if it changed the pixel.
+ * Paint the bed into `rgb` (in place): under our water, and where the photo shows its lake over
+ * ground above our level. `photoLake` is where the photo's own lake stands, m (LAKE_IN_PHOTO for
+ * the USGS tiles). Returns true if it changed the pixel.
  */
-export function paintBed(x, z, rgb, grid, lake, inPhoto = LAKE_IN_PHOTO) {
+export function paintBed(x, z, rgb, grid, lake, photoLake = LAKE_IN_PHOTO) {
   const basin = basinWeight(grid, x, z, lake.id);
   if (basin <= 0) return false;
   const { h } = sampleGrid(grid, x, z);
   const dh = h - lake.level;
-  if (dh > inPhoto.none + 0.5) return false;
+  // The photo's lake, over ours.
+  const inPhoto = { all: photoLake.all - lake.level, none: photoLake.none - lake.level };
+  if (dh > Math.max(0, inPhoto.none + 0.5)) return false;
 
   // How sure we are that the photo shows water here: by height, then by its color in between.
   // Water is bluer and greener than red: dark teal in the deep, bright turquoise in the shallows.
@@ -39,7 +43,8 @@ export function paintBed(x, z, rgb, grid, lake, inPhoto = LAKE_IN_PHOTO) {
   const looksWet = clamp01(((rgb[1] + rgb[2]) / 2 - rgb[0] - 8) / 15);
   const byHeight = 1 - smoothstep(inPhoto.all - 0.5, inPhoto.all + 1, dh);
   const byColor = looksWet * (1 - smoothstep(inPhoto.none - 0.5, inPhoto.none + 0.5, dh));
-  let w = Math.max(byHeight, byColor) * basin;
+  // Under our water it is all bed, whatever the photo shows there.
+  const w = dh < 0 ? basin : Math.max(byHeight, byColor) * basin;
   if (w <= 0) return false;
 
   // Bed color: the real bank's, mottled, with faint bands along the old waterlines, darker and
@@ -50,7 +55,6 @@ export function paintBed(x, z, rgb, grid, lake, inPhoto = LAKE_IN_PHOTO) {
   const wet = 1 - smoothstep(0, 1.2, dh);
   const deep = smoothstep(0.5, 6, -dh);
   const bed = [0, 1, 2].map((c) => (BANK_DRY[c] + (BANK_WET[c] - BANK_DRY[c]) * wet) * shade * (1 - deep) + BED_DEEP[c] * deep);
-  if (dh < 0) w = basin; // under our water: all bed
   for (let c = 0; c < 3; c++) rgb[c] = Math.max(0, Math.min(255, rgb[c] + (bed[c] - rgb[c]) * w));
   return true;
 }

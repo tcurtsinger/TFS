@@ -23,11 +23,11 @@ export const NAIP_SOURCE = 'USDA NAIP, Texas 2022 (flown 8-11 June 2022, 0.6 m),
 export const NAIP_CREDIT = 'Aerial photos: USDA NAIP 2022, via USGS The National Map';
 
 /**
- * Where the photos' own Lake Travis stands over our level (m), for bed.mjs. Measured over six 1 km
- * squares of bank: water-colored pixels hold at ~65% up to +1.5 m and fall to the land's ~7% by
- * +5 m, so the photos' lake is about 2.5 m over ours (~652 ft).
+ * Where the photos' own Lake Travis stands (m), for bed.mjs. Measured over six 1 km squares of bank
+ * with our lake at 644 ft (196.23 m): water-colored pixels hold at ~65% up to +1.5 m and fall to the
+ * land's ~7% by +5 m, so the photos' lake is at ~652 ft (TWDB: 653.3 ft on 8 June 2022).
  */
-export const NAIP_LAKE = { all: 1.5, none: 5 };
+export const NAIP_LAKE = { all: 197.7, none: 201.2 };
 
 /**
  * How dark tree canopy is in these photos, for trees.ts (its isCanopy): they are lighter than the

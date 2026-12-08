@@ -119,8 +119,8 @@ export interface Ground {
 
 /**
  * Stand a footprint on the ground: find its ground, height and roof. Null for ones that aren't
- * on land: in the lake (boathouses), or on Lake Travis's dry bed below full pool (docks left high
- * and dry at our 644 ft; the marinas' own docks are docks.ts).
+ * on land: in the lake (boathouses), or beside Lake Travis below full pool (docks the photos and
+ * OSM caught with the lake low; the marinas' own docks are docks.ts).
  */
 export function standBuilding(f: Footprint, ground: Ground, travisLevel: number, seed: number): Building | null {
   const r = f.ring;

@@ -39,6 +39,21 @@ describe('painting the dry bed over the photo', () => {
     expect(paint(grid(lake.level + 6.5, BANK | lake.id), BARE_BANK).changed).toBe(false);
   });
 
+  it("with the photo's lake under ours (the full lake), paints only under our water", () => {
+    const full = { id: 1, level: 207.57 };
+    const at = (h, water, rgb) => {
+      const px = [...rgb];
+      return { changed: paintBed(32, 32, px, grid(h, water), full), px };
+    };
+    // The bank the photo shows dry, now 1 m under our water: bed, darkening with depth.
+    const under = at(full.level - 1, full.id, BARE_BANK);
+    expect(under.changed).toBe(true);
+    expect(at(full.level - 12, full.id, BARE_BANK).px).toEqual(BED_DEEP.map((v) => expect.closeTo(v, 0)));
+    // Just over our water, whatever the photo shows, it stays.
+    expect(at(full.level + 0.6, BANK | full.id, DEEP_WATER).changed).toBe(false);
+    expect(at(full.level + 0.6, BANK | full.id, WOODS).changed).toBe(false);
+  });
+
   it('turns the photo under our deep water into a plain dark bed', () => {
     const { px } = paint(grid(lake.level - 12, lake.id), [230, 232, 235]); // sun glint
     expect(near(px, BED_DEEP, 1)).toBe(true);

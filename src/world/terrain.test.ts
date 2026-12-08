@@ -80,11 +80,16 @@ describe('baked Lake Travis terrain', async () => {
   const austin = terrain.meta.lakes.find((l) => l.name === 'Lake Austin')!;
   const at = (lat: number, lon: number) => geoToWorld(lat, lon);
 
-  it('has Lake Travis and Lake Austin at their levels in the data', () => {
-    expect(travis.level).toBeGreaterThan(195);
-    expect(travis.level).toBeLessThan(198);
-    expect(austin.level).toBeGreaterThan(146);
-    expect(austin.level).toBeLessThan(150);
+  it('has Lake Travis full (681 ft) and Lake Austin at its usual 492.8 ft', () => {
+    expect(travis.level).toBeCloseTo(681 * 0.3048, 2);
+    expect(travis.fullPool).toBe(travis.level);
+    // In the lidar's datum (~0.25 m under the lake gauges', as Lake Travis shows).
+    expect(austin.level).toBeCloseTo(150, 1);
+  });
+
+  it('is the lidar at 8 m in the detailed area', () => {
+    expect(terrain.core.cell).toBe(8);
+    expect(terrain.meta.source).toMatch(/3DEP 1 m lidar/);
   });
 
   it('puts the aircraft start over open Lake Travis', () => {
@@ -161,8 +166,8 @@ describe('baked Lake Travis terrain', async () => {
     it('shows its downstream face above the ground, most of it over the gorge', () => {
       for (const f of along.filter((f) => f >= 0.15 && f <= 0.85)) {
         // Over the gorge (the north half) the face shows down to ~175 m; south of it, the ground
-        // below the dam is a high bench (the switchyard) and only the upper face shows.
-        for (const o of f <= 0.45 ? [crestWidth + 5, 25, 40, 50] : [crestWidth + 5, 25]) {
+        // below the dam is a high bench (the switchyard, ~205-211 m) and only the upper face shows.
+        for (const o of f <= 0.45 ? [crestWidth + 5, 25, 40, 50] : [crestWidth + 5, 20]) {
           const p = onDam(f, o);
           expect(terrain.core.heightAt(p.x, p.z), `${f.toFixed(2)} ${o}`).toBeLessThan(face(o));
           expect(terrain.heightAt(p.x, p.z)).toBeCloseTo(face(o), 3);

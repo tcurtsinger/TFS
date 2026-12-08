@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium; USGS 3DEP/NED, SRTM and others)",
+  "source": "core: USGS 3DEP 1 m lidar DEM (TX Central B1 2017), via The National Map 3DEPElevation service; public domain; ring: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium; USGS 3DEP/NED, SRTM and others)",
   "origin": {
     "lat": 30.392,
     "lon": -97.907
@@ -11,25 +11,25 @@
     {
       "id": 1,
       "name": "Lake Travis",
-      "level": 196.23,
+      "level": 207.57,
       "fullPool": 207.57
     },
     {
       "id": 2,
       "name": "Lake Austin",
-      "level": 147.28
+      "level": 150
     }
   ],
   "grids": {
     "core": {
       "minX": -15360,
       "minZ": -12288,
-      "cell": 16,
-      "nx": 1281,
-      "nz": 1153,
+      "cell": 8,
+      "nx": 2561,
+      "nz": 2305,
       "zoom": 13,
-      "minHeight": 134.68,
-      "maxHeight": 377.46,
+      "minHeight": 119.01,
+      "maxHeight": 377.71,
       "height": "core.height.bin",
       "water": "core.water.bin"
     },

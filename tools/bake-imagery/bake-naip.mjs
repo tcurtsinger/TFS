@@ -14,8 +14,8 @@
  *   ring.jpg           the hills around it at 32 m
  *   imagery.json       version 2: as public/imagery/imagery.json, plus `sharp` and the lake level
  *
- * The photos show Lake Travis ~2.5 m over our 644 ft (NAIP_LAKE): that strip of dry bed is painted
- * as bank, and under our water the photo's sun glint gives way to a plain bed (bed.mjs).
+ * The photos show Lake Travis at ~652 ft (NAIP_LAKE), 9 m under our full lake: under our water their
+ * banks, their lake and its sun glint give way to a plain bed (bed.mjs).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -107,7 +107,7 @@ async function main() {
     version: 2,
     source: NAIP_SOURCE,
     credit: NAIP_CREDIT,
-    note: `Lake Travis's bed between ${travis.level} m and the photos' water (~2.5 m higher) is painted, and so is the bed under our water.`,
+    note: `The bed under our water (${travis.level} m) is painted; the photos' own lake stands at ~${NAIP_LAKE.all}-${NAIP_LAKE.none} m.`,
     lake: { name: travis.name, level: travis.level },
     canopy: NAIP_CANOPY,
     core: {

@@ -58,14 +58,19 @@ describe('boats on the lakes', async () => {
     const bs = make();
     const lakeOf = new Map(moving(bs).map((b) => [b as Boat, terrain.waterLevelAt(b.x, b.z)!]));
     const start = new Map(moving(bs).map((b) => [b as Boat, [b.x, b.z]]));
+    // The farthest each gets from where it started (a loop may end anywhere, even back near it).
+    const far = new Map<Boat, number>();
     const traffic = { aircraft: null, lane: null };
     for (let k = 0; k < 6000; k++) {
       bs.update(0.1, { x: 0, y: 0, z: 0 } as never, traffic);
-      if (k % 50 === 0) afloat(bs, lakeOf);
+      if (k % 50 === 0) {
+        afloat(bs, lakeOf);
+        for (const b of moving(bs)) far.set(b, Math.max(far.get(b) ?? 0, Math.hypot(b.x - start.get(b)![0], b.z - start.get(b)![1])));
+      }
     }
     afloat(bs, lakeOf);
     // They get about: every ski and wake boat, most of the rest.
-    const went = (b: Boat) => Math.hypot(b.x - start.get(b)![0], b.z - start.get(b)![1]);
+    const went = (b: Boat) => far.get(b) ?? 0;
     for (const b of moving(bs).filter((b) => b.kind === BoatKind.Ski || b.kind === BoatKind.Wake)) expect(went(b)).toBeGreaterThan(500);
     expect(moving(bs).filter((b) => went(b) > 100).length / moving(bs).length).toBeGreaterThan(0.8);
   });

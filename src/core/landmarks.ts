@@ -1,9 +1,10 @@
 /**
  * Named places around Lake Travis for the map, the tour, landing challenges and scenery models.
  * Positions are from OpenStreetMap (© OpenStreetMap contributors, ODbL) via Nominatim, 2026-12-08.
- * Marina landing spots were picked on the baked water map: open Lake Travis water at the data's
- * level (644 ft), at least 60 m from shore, with the clear run ahead and behind noted, and with
- * every lane the landing picker can choose clear of the docks (world/marinaDocks.ts).
+ * Marina landing spots were picked on the baked water map: open Lake Travis water at 644 ft, at
+ * least 60 m from shore, with the clear run ahead and behind noted (with the lake now full, 681 ft,
+ * there is more water round each), and with every lane the landing picker can choose clear of the
+ * docks (world/marinaDocks.ts).
  * Refer to landmarks by `id`; names are for display.
  */
 import { geoToWorld } from './geo';
@@ -41,6 +42,7 @@ const LIST: Landmark[] = [
   { id: 'pace-bend', name: 'Pace Bend Park', kind: 'park', lat: 30.45509, lon: -98.02205 },
   { id: 'sandy-creek', name: 'Sandy Creek Park', kind: 'park', lat: 30.47232, lon: -97.9044 },
   { id: 'cypress-creek', name: 'Cypress Creek Park', kind: 'park', lat: 30.43628, lon: -97.87375 },
+  // Under water with the lake full (681 ft): it shows below ~670 ft. Still the spot the boats know.
   { id: 'starnes-island', name: 'Starnes Island', kind: 'island', lat: 30.4382, lon: -97.9216 },
   { id: 'lakeway', name: 'Lakeway', kind: 'town', lat: 30.36449, lon: -97.98753 },
   { id: 'point-venture', name: 'Point Venture', kind: 'town', lat: 30.37937, lon: -97.99612 },

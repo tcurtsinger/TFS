@@ -7,6 +7,10 @@
  * darker cat's-paws where the weather's gusts are (the shader runs the weather's own gust noise, so a
  * patch on the water is a gust in the air above it), glassy water under windward banks and in coves the
  * wind can't reach, and whitecaps from about 11 kn.
+ *
+ * At the shore (with a shore map, shoreShader.ts) the water clears over the shallows so the bed shows,
+ * its edge softens into the bank, and foam laps at the waterline: lines running in and a swash at the
+ * edge, stronger as the wind roughens the water, faint in a glassy cove.
  */
 import {
   BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter,
@@ -17,6 +21,7 @@ import { lakeId, type LakeMeta, type TerrainGrid } from './terrainData';
 import type { Rect } from './terrainChunks';
 import type { World } from '../core/contracts';
 import type { GustField } from '../weather/lakeWeather';
+import { SHORE_GLSL, type ShoreUniforms } from './shoreShader';
 import {
   FULL_ROUGH_WIND, GLASSY_WIND, WHITECAP_FROM, WHITECAP_FULL, WHITECAP_MAX, buildFetchMap, type FetchMap,
 } from './waterWind';
@@ -33,6 +38,9 @@ const GUST_HEIGHT = 10;
 const PATCH_GAIN = 1.5;
 /** Rebuild the shelter map when the wind turns more than this, rad. */
 const REFETCH_TURN = 0.035;
+/** The shallows the bed shows through, and the band foam laps in, m out from the waterline. */
+const SHALLOWS = 7;
+const LAP_BAND = 2.4;
 
 /** The weather's gust noise (weather/noise.ts hash3, valueNoise3, fbm3), exactly, in GLSL. */
 const GUST_GLSL = /* glsl */ `
@@ -108,6 +116,8 @@ export class Water {
     envMap: Texture,
     /** The detailed area, where coves and banks are sheltered from the wind. */
     private readonly shelterBounds?: Rect,
+    /** Distance from the waterline over the detailed area (no shore effects without it). */
+    shore?: ShoreUniforms,
   ) {
     this.mapA = waveNormalMap(1);
     this.mapB = waveNormalMap(2);
@@ -132,12 +142,16 @@ export class Water {
     const glsl = (v: number) => v.toFixed(4);
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
+      if (shore) {
+        Object.assign(shader.uniforms, shore);
+        shader.defines = { ...shader.defines, SHORE_MAP: '' };
+      }
       shader.vertexShader = patch(shader.vertexShader, [
         ['#include <common>', '#include <common>\nvarying vec3 vWaterPos;'],
         ['#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'],
       ]);
       shader.fragmentShader = patch(shader.fragmentShader, [
-        ['#include <common>', `#include <common>\n${GUST_GLSL}`],
+        ['#include <common>', `#include <common>\n${GUST_GLSL}\n#ifdef SHORE_MAP\n${SHORE_GLSL}\n#endif`],
         [
           '#include <normal_fragment_begin>',
           /* glsl */ `#include <normal_fragment_begin>
@@ -198,6 +212,27 @@ export class Water {
               float near = 1.0 - smoothstep(250.0, 1400.0, length(vViewPosition));
               foam = mix(cover * 0.5, max(crestFoam, spent), near);
             }
+            #ifdef SHORE_MAP
+            {
+              // Metres out from the waterline (past the detailed area: open water).
+              float out_ = -shoreDistance(vWaterPos.xz, -1000.0);
+              float shown = 1.0 - smoothstep(0.4, 1.4, pixel);
+              // The shallows: clearer, and a little greener, so the bed shows; the edge itself fades
+              // into the bank instead of ending in a line.
+              float shallow = 1.0 - smoothstep(0.0, ${glsl(SHALLOWS)}, out_);
+              outgoingLight *= mix(vec3(1.0), vec3(0.86, 1.04, 0.96), shallow * 0.6);
+              diffuseColor.a *= mix(1.0, 0.55, shallow) * smoothstep(-0.05, 0.5, out_);
+              // Lapping: lines running in to the shore, broken along it, and the swash at the edge;
+              // stronger on rougher water, faint in a glassy cove.
+              float along = wValue(vec3(vWaterPos.xz / 3.5, uWaterTime * 0.12), 9) * 0.5 + 0.5;
+              float lap = sin(out_ * 2.6 + uWaterTime * 1.7 + along * 5.0) * 0.5 + 0.5;
+              float lines = smoothstep(0.8, 0.96, lap) * (1.0 - smoothstep(0.4, ${glsl(LAP_BAND)}, out_)) * along;
+              float reach = 0.35 + 0.3 * (sin(uWaterTime * 1.1 + along * 6.0) * 0.5 + 0.5);
+              float swash = 1.0 - smoothstep(0.05, reach, out_);
+              float swell = mix(0.3, 1.0, waterRough) * shelter;
+              foam = max(foam, max(lines * 0.75, swash * mix(0.5, 0.9, along)) * mix(0.35, 1.0, swell) * shown);
+            }
+            #endif
             outgoingLight = mix(outgoingLight, vec3(0.7, 0.74, 0.76), foam);
             diffuseColor.a = mix(diffuseColor.a, 1.0, foam);
             // Dev check (window.tfs.world.water.debug): 1 shows the shelter, 2 the local wind (0..15 m/s).
@@ -211,7 +246,7 @@ export class Water {
         ],
       ]);
     };
-    this.material.customProgramCacheKey = () => 'lake-water-v3';
+    this.material.customProgramCacheKey = () => (shore ? 'lake-water-v3-shore-v1' : 'lake-water-v3');
     for (const { grid, hole } of grids) {
       for (const lake of lakes) {
         const geometry = lakeGeometry(grid, lake, hole);

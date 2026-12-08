@@ -15,6 +15,8 @@ import { Water } from './water';
 import type { GustField } from '../weather/lakeWeather';
 import { Sky } from './sky';
 import { terrainMaterial, type TerrainMaterial } from './terrainMaterial';
+import { buildShoreMap } from './shoreMap';
+import { shoreUniforms } from './shoreShader';
 import { GroundPhotos } from './photos';
 import { Trees } from './trees';
 import { buildDam } from './dam';
@@ -110,7 +112,9 @@ export class LakeTravisWorld implements World {
 
     this.sky = new Sky(scene, renderer);
 
-    this.ground = terrainMaterial(photos);
+    // How far each point of the detailed area is from the waterline: the wet band and the lapping.
+    const shore = shoreUniforms(buildShoreMap(core, meta.lakes));
+    this.ground = terrainMaterial(photos, shore);
     const ground = this.ground.material;
     // 1 km chunks at 8, 16, 32, 64, 128, 256 m (the lidar's 8 m cells only near the camera).
     this.coreChunks = new TerrainChunks(core, meta.lakes, ground, {
@@ -123,7 +127,7 @@ export class LakeTravisWorld implements World {
     this.coreChunks.group.name = 'terrain (detail)';
     this.ringChunks.group.name = 'terrain (surroundings)';
 
-    this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap, this.detailBounds);
+    this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap, this.detailBounds, shore);
     this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
     const travis = meta.lakes.find((l) => l.name === 'Lake Travis');
     if (!travis) throw new Error('terrain: no Lake Travis');

@@ -1,5 +1,5 @@
 /** The HUD: the glass-tapes flight display, the crash screen, and the start/pause screen on top. */
-import type { Aircraft, AircraftState, Hud, World } from '../core/contracts';
+import type { Aircraft, AircraftState, Hud, Weather, World } from '../core/contracts';
 import type { Activities } from '../activities/activities';
 import type { GameInput } from '../input/gameInput';
 import { ActivityPanel } from './activityPanel';
@@ -21,6 +21,7 @@ export class GameHud implements Hud {
     world: World,
     private readonly aircraft: Aircraft,
     private readonly activities: Activities,
+    private readonly weather: Weather,
   ) {
     this.display = new GlassHud(root, world);
     this.map = new MovingMap(this.display.frame, world);
@@ -30,7 +31,7 @@ export class GameHud implements Hud {
   }
 
   update(s: AircraftState, info: { paused: boolean; cameraMode: string; fps: number }): void {
-    this.display.update(s, { paused: info.paused, cameraMode: info.cameraMode, trim: this.input.trim });
+    this.display.update(s, { paused: info.paused, cameraMode: info.cameraMode, trim: this.input.trim, wind: this.weather.surfaceWind });
     if (this.input.ui.toggleMap && !info.paused) this.map.open = !this.map.open;
     this.map.overlay = this.activities.active?.overlay ?? {};
     this.map.update(s, info.paused);

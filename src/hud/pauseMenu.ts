@@ -2,6 +2,7 @@
  * Start screen (before the first flight) and pause screen: what the game is, the controls, and the
  * settings. Buttons fire the same actions as the keys, through GameInput.trigger.
  */
+import { KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { saveSettings, settings } from '../core/settings';
 import type { Activities } from '../activities/activities';
 import type { GameInput } from '../input/gameInput';
@@ -26,6 +27,11 @@ const GAMEPAD: [string, string][] = [
   ['Camera · Map', '<kbd>Y</kbd> · <kbd>X</kbd>'],
   ['Pause · Reset', '<kbd>Menu</kbd> · <kbd>View</kbd>'],
 ];
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const KN_TO_MPH = MPH_PER_MPS / KNOTS_PER_MPS;
+/** Two-way choice buttons: on / off. */
+const onOff = (key: string) => `<span class="seg" data-${key}><button data-v="on">on</button><button data-v="off">off</button></span>`;
+
 const table = (rows: [string, string][]) =>
   `<table class="keys">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
 
@@ -53,6 +59,16 @@ export class PauseMenu {
         </div>
         <h2>Fly</h2>
         <div class="acts" data-acts></div>
+        <h2 class="wx-head">Weather</h2>
+        <div class="settings wx">
+          <span class="wx-range">Wind from
+            <svg class="wx-dial" width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true"><circle r="12"/><path data-wx-dial d="M0 -7 V7 M-4 2.5 L0 7.5 L4 2.5"/></svg>
+            <input type="range" min="0" max="350" step="10" aria-label="Wind direction, degrees it blows from" data-wx-from><b data-wx-from-out></b></span>
+          <span class="wx-range">Wind speed<input type="range" min="0" max="30" step="1" aria-label="Wind speed, knots" data-wx-speed><b data-wx-speed-out></b></span>
+          <span>Turbulence<span class="seg" data-wx-turb><button data-v="off">off</button><button data-v="light">light</button><button data-v="strong">strong</button></span></span>
+          <span>Thermals${onOff('wx-thermals')}</span>
+          <span title="Beeps faster and higher as you climb: handy for finding thermals">Variometer${onOff('wx-vario')}</span>
+        </div>
         <div class="cols"><div><h2>Keyboard</h2>${table(KEYBOARD)}</div><div><h2>Gamepad</h2>${table(GAMEPAD)}</div></div>
         <div class="settings">
           <span>Speed<span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span></span>
@@ -99,6 +115,26 @@ export class PauseMenu {
       settings.muted = !settings.muted;
       this.saveAndSync();
     });
+    // Weather: the wind and gusts change at once (main.ts passes settings changes to the weather).
+    const from = this.q<HTMLInputElement>('[data-wx-from]');
+    from.addEventListener('input', () => {
+      settings.windFromDeg = Number(from.value);
+      this.saveAndSync();
+    });
+    const speed = this.q<HTMLInputElement>('[data-wx-speed]');
+    speed.addEventListener('input', () => {
+      settings.windSpeedKt = Number(speed.value);
+      this.saveAndSync();
+    });
+    this.q('[data-wx-turb]').addEventListener('click', (e) => {
+      const v = (e.target as HTMLElement).dataset.v;
+      if (v === 'off' || v === 'light' || v === 'strong') {
+        settings.turbulence = v;
+        this.saveAndSync();
+      }
+    });
+    this.onOff('[data-wx-thermals]', (on) => (settings.thermals = on));
+    this.onOff('[data-wx-vario]', (on) => (settings.vario = on));
     this.syncSettings();
   }
 
@@ -167,6 +203,35 @@ export class PauseMenu {
     this.q('[data-pitch-note]').textContent = settings.invertPitch ? '↑ = nose up' : '↑ = nose down';
     this.q<HTMLInputElement>('[data-volume]').value = String(Math.round(settings.volume * 100));
     this.q('[data-mute]').setAttribute('aria-pressed', String(settings.muted));
+
+    const from = settings.windFromDeg;
+    this.q<HTMLInputElement>('[data-wx-from]').value = String(from);
+    this.q('[data-wx-from-out]').textContent = `${String(from).padStart(3, '0')}° ${COMPASS[Math.round(from / 45) % 8]}`;
+    this.q('[data-wx-dial]').setAttribute('transform', `rotate(${from})`);
+    this.q<HTMLInputElement>('[data-wx-speed]').value = String(settings.windSpeedKt);
+    const mph = settings.speedUnits === 'mph';
+    this.q('[data-wx-speed-out]').textContent =
+      settings.windSpeedKt === 0 ? 'calm' : `${Math.round(settings.windSpeedKt * (mph ? KN_TO_MPH : 1))} ${mph ? 'mph' : 'kt'}`;
+    this.pressed('[data-wx-turb]', settings.turbulence);
+    this.pressed('[data-wx-thermals]', settings.thermals ? 'on' : 'off');
+    this.pressed('[data-wx-vario]', settings.vario ? 'on' : 'off');
+  }
+
+  /** Wire an on/off pair of buttons to a boolean setting. */
+  private onOff(sel: string, set: (on: boolean) => void): void {
+    this.q(sel).addEventListener('click', (e) => {
+      const v = (e.target as HTMLElement).dataset.v;
+      if (v !== 'on' && v !== 'off') return;
+      set(v === 'on');
+      this.saveAndSync();
+    });
+  }
+
+  /** Mark the button whose value is `value` as the chosen one. */
+  private pressed(sel: string, value: string): void {
+    for (const b of this.q(sel).children) {
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === value));
+    }
   }
 
   private q<T extends HTMLElement = HTMLElement>(sel: string): T {

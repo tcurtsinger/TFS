@@ -67,6 +67,31 @@ const RIDGE = {
   limit: 4,
 };
 
+/** A live thermal as reported by `thermalsNear`. */
+export interface ThermalInfo {
+  /** Stable while the thermal lives (cell and lifetime slot). */
+  id: string;
+  /** Core position at its base, on the ground. */
+  x: number;
+  z: number;
+  radius: number;
+  /** Core lift now, m/s (includes the fade). */
+  strength: number;
+  /** Core lift at full life, m/s. */
+  peak: number;
+  /** 0..1: fading in, full, fading out. */
+  fade: number;
+  /** Ground height under the core (meters MSL) and the top of the lift above it, m. */
+  base: number;
+  top: number;
+  /** The column leans downwind: horizontal meters per meter of height above `base`. */
+  leanX: number;
+  leanZ: number;
+}
+
+/** Weather cells cached before the cache is cleared (a 15 km cloud view needs ~440 at once). */
+const CELL_CACHE = 2_000;
+
 interface Thermal {
   x: number;
   z: number;
@@ -124,7 +149,7 @@ export class LakeWeather implements Weather {
 
   step(dt: number): void {
     this.time += dt;
-    if (this.cells.size > 400) this.cells.clear();
+    if (this.cells.size > CELL_CACHE) this.cells.clear();
   }
 
   windAt(x: number, y: number, z: number, out: Vector3): Vector3 {
@@ -209,10 +234,10 @@ export class LakeWeather implements Weather {
     return Math.max(0, Math.min(1, age / THERMAL.fadeIn, (THERMAL.life - age) / THERMAL.fadeOut));
   }
 
-  /** Every thermal alive now (strength includes its fade) within `range` meters of x/z (for debugging and the map). */
-  thermalsNear(x: number, z: number, range: number): { x: number; z: number; radius: number; strength: number }[] {
+  /** Every thermal alive now within `range` meters of x/z (for the map, clouds and debugging). */
+  thermalsNear(x: number, z: number, range: number): ThermalInfo[] {
     const T = THERMAL;
-    const out: { x: number; z: number; radius: number; strength: number }[] = [];
+    const out: ThermalInfo[] = [];
     const n = Math.ceil(range / T.cell);
     const cx = Math.floor(x / T.cell);
     const cz = Math.floor(z / T.cell);
@@ -221,7 +246,13 @@ export class LakeWeather implements Weather {
         const th = this.thermalIn(cx + i, cz + j);
         if (!th || Math.hypot(th.x - x, th.z - z) > range) continue;
         const fade = this.fadeOf(th);
-        if (fade > 0) out.push({ x: th.x, z: th.z, radius: th.radius, strength: th.strength * fade });
+        if (fade <= 0) continue;
+        const lean = this.speed10 / T.leanRate;
+        out.push({
+          id: `${cx + i},${cz + j},${th.born}`,
+          x: th.x, z: th.z, radius: th.radius, strength: th.strength * fade, peak: th.strength, fade,
+          base: th.base, top: th.top, leanX: this.toward.x * lean, leanZ: this.toward.z * lean,
+        });
       }
     }
     return out;

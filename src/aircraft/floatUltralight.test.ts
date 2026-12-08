@@ -56,6 +56,7 @@ describe('FloatUltralight in the air', () => {
     expect(a.state.position.x).toBe(START.x);
     expect(a.state.airspeed * KT).toBeCloseTo(38.9, 0);
     expect(Math.round((a.state.heading * 180) / Math.PI)).toBe(342);
+    expect(a.state.throttle).toBe(START.throttle);
   });
 
   it('settles into steady flight hands-off at cruise power', () => {

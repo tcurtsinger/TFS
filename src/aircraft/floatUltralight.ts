@@ -23,6 +23,8 @@ export const START = {
   altitudeMSL: 350,
   heading: (342 * Math.PI) / 180,
   airspeed: 20,
+  /** Cruise power for the start airspeed; matches the input's START_THROTTLE. */
+  throttle: 0.7,
 };
 
 export interface FloatUltralightOptions {
@@ -128,7 +130,8 @@ export class FloatUltralight implements Aircraft {
     s.quaternion.setFromEuler(new Euler(alpha, -START.heading, 0, 'YXZ'));
     s.velocity.set(0, 0, -START.airspeed).applyAxisAngle(new Vector3(0, 1, 0), -START.heading);
     this.omega.set(0, 0, 0);
-    s.rpm = U.engine.idleRpm + (U.engine.maxRpm - U.engine.idleRpm) * 0.7;
+    s.throttle = START.throttle;
+    s.rpm = U.engine.idleRpm + (U.engine.maxRpm - U.engine.idleRpm) * START.throttle;
     s.fuel = 1;
     s.crashed = false;
     s.crashReason = '';

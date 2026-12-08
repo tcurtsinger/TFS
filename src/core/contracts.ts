@@ -159,7 +159,8 @@ export interface CameraRig {
   /** Current mode name, for the HUD. */
   readonly mode: string;
   cycle(): void;
-  update(dt: number, aircraft: Aircraft): void;
+  /** `paused`: the flight is frozen (the orbit camera still moves; nothing should shake). */
+  update(dt: number, aircraft: Aircraft, paused?: boolean): void;
   resize(width: number, height: number): void;
 }
 

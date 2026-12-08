@@ -1,0 +1,274 @@
+/**
+ * Trees: Ashe juniper ("cedar") and live oak crowns standing where the aerial photos show woods.
+ * They are placed from the 4 m photo tiles already loaded around the camera (photos.ts), so they
+ * need no download of their own: every ~9 m spot whose patch of photo is dark green canopy gets a
+ * crown, tinted the photo's own color there. One instanced mesh per 1 km photo tile; nearby tiles
+ * draw all their trees, farther ones a share, and crowns shrink away toward the edge of the range.
+ */
+import {
+  BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedBufferAttribute,
+  InstancedMesh, MeshLambertMaterial, type Vector3,
+} from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { World } from '../core/contracts';
+import type { GroundPhotos } from './photos';
+
+/** Meters between tree spots (each spot gets at most one tree, jittered within it). */
+export const TREE_SPACING = 9;
+/** Trees stand within this distance of the camera (flat), shrinking away over the last FADE m. */
+const TREE_RADIUS = 2_200;
+const FADE = 500;
+/** Beyond NEAR, tiles draw a falling share of their trees: down to FAR_SHARE at the radius. */
+const NEAR = 900;
+const FAR_SHARE = 0.35;
+/** Tiles nearer than this draw rounder crowns (80 triangles instead of 20). */
+const ROUND_NEAR = 600;
+/** Tile meshes built per frame (each is a few ms). */
+const BUILDS_PER_FRAME = 1;
+/** Crowns are a little lighter than the photo under them, which already holds their shadows. */
+const COLOR_GAIN = 1.25;
+
+/** Floats per tree in a TreeSet: x, y, z, width, height, turn, r, g, b (sRGB 0..1). */
+export const TREE_STRIDE = 9;
+
+export interface TreeSet {
+  count: number;
+  /** TREE_STRIDE floats per tree, in rank order: any prefix is an even thinning of the whole. */
+  data: Float32Array;
+}
+
+/** Is this photo pixel (sRGB 0..255) tree canopy: dark green, or the near-black of shaded woods? */
+export function isCanopy(r: number, g: number, b: number): boolean {
+  const lum = (r + g + b) / 3;
+  return (lum < 75 && g - r >= 3 && g >= b) || (lum < 52 && g >= r && b - g <= 10);
+}
+
+export interface TileInput {
+  /** RGBA pixels, `px` x `px`, row 0 at the north edge (z0). */
+  pixels: ArrayLike<number>;
+  px: number;
+  /** North-west corner and side of the tile, meters. */
+  x0: number;
+  z0: number;
+  size: number;
+  /** Seeds the placement, so a tile always gets the same trees. */
+  seed: number;
+}
+
+/** Place the trees of one photo tile. Skips water, built structures and anything not canopy. */
+export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>): TreeSet {
+  const { pixels, px, x0, z0, size, seed } = tile;
+  const m = size / px; // meters per pixel
+  const n = Math.floor(size / TREE_SPACING);
+  const found: number[] = [];
+  const ranks: number[] = [];
+  for (let cj = 0; cj < n; cj++) {
+    for (let ci = 0; ci < n; ci++) {
+      const h1 = hash(seed, ci, cj, 1), h2 = hash(seed, ci, cj, 2), h3 = hash(seed, ci, cj, 3), h4 = hash(seed, ci, cj, 4);
+      const x = x0 + (ci + 0.15 + 0.7 * h1) * TREE_SPACING;
+      const z = z0 + (cj + 0.15 + 0.7 * h2) * TREE_SPACING;
+      // Canopy share and mean canopy color over the 3 x 3 pixels (12 m) around the spot.
+      const pi = Math.floor((x - x0) / m), pj = Math.floor((z - z0) / m);
+      let canopy = 0, cr = 0, cg = 0, cb = 0, seen = 0;
+      for (let dj = -1; dj <= 1; dj++) {
+        for (let di = -1; di <= 1; di++) {
+          const a = pi + di, b = pj + dj;
+          if (a < 0 || b < 0 || a >= px || b >= px) continue;
+          const k = (b * px + a) * 4;
+          seen++;
+          if (isCanopy(pixels[k], pixels[k + 1], pixels[k + 2])) {
+            canopy++;
+            cr += pixels[k]; cg += pixels[k + 1]; cb += pixels[k + 2];
+          }
+        }
+      }
+      const share = seen ? canopy / seen : 0;
+      if (h3 > smoothstep(0.3, 0.75, share)) continue;
+      if (world.waterLevelAt(x, z) !== null || world.structureAt?.(x, z)) continue;
+      // Live oak: broad and rounded; cedar: narrower and taller for its width. About 6 in 10 are
+      // cedar. Crowns are bigger where the woods are thick, so the canopy closes up there.
+      const oak = h4 < 0.4;
+      const s = (0.75 + 0.5 * hash(seed, ci, cj, 5)) * (0.8 + 0.4 * share);
+      const width = (oak ? 10.5 : 6.5) * s, height = (oak ? 7 : 7.5) * s;
+      found.push(
+        x, world.heightAt(x, z) - 0.4, z, width, height, hash(seed, ci, cj, 6) * Math.PI * 2,
+        cr / canopy / 255, cg / canopy / 255, cb / canopy / 255,
+      );
+      ranks.push(hash(seed, ci, cj, 7));
+    }
+  }
+  const count = ranks.length;
+  const order = Array.from({ length: count }, (_, k) => k).sort((a, b) => ranks[a] - ranks[b]);
+  const data = new Float32Array(count * TREE_STRIDE);
+  order.forEach((k, slot) => data.set(found.slice(k * TREE_STRIDE, (k + 1) * TREE_STRIDE), slot * TREE_STRIDE));
+  return { count, data };
+}
+
+interface Block {
+  mesh: InstancedMesh;
+  cx: number;
+  cz: number;
+}
+
+/** The trees around the camera, one instanced mesh per 1 km photo tile. */
+export class Trees {
+  readonly group = new Group();
+  private readonly blocks = new Map<number, Block>();
+  /** Rounder crowns for near tiles, cheaper ones farther out. */
+  private readonly round = crownGeometry(1);
+  private readonly rough = crownGeometry(0);
+  private readonly material: MeshLambertMaterial;
+
+  constructor(
+    private readonly photos: GroundPhotos,
+    private readonly world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>,
+  ) {
+    this.group.name = 'trees';
+    this.material = crownMaterial();
+  }
+
+  /** Trees drawn now (for checks). */
+  get drawn(): number {
+    let n = 0;
+    for (const b of this.blocks.values()) n += b.mesh.count;
+    return n;
+  }
+
+  update(camera: Vector3): void {
+    const { minX, minZ, tiles } = this.photos.meta.core;
+    const { size, nx, nz } = tiles;
+    const reach = TREE_RADIUS + size;
+    // Drop tiles out of range.
+    for (const [tile, b] of this.blocks) {
+      if (Math.hypot(b.cx - camera.x, b.cz - camera.z) > reach + 500) {
+        this.group.remove(b.mesh);
+        b.mesh.dispose();
+        this.blocks.delete(tile);
+      }
+    }
+    // Build missing tiles in range, nearest first; set each tile's share of its trees.
+    const todo: { tile: number; i: number; j: number; d: number }[] = [];
+    const i0 = Math.max(0, Math.floor((camera.x - TREE_RADIUS - minX) / size)), i1 = Math.min(nx - 1, Math.floor((camera.x + TREE_RADIUS - minX) / size));
+    const j0 = Math.max(0, Math.floor((camera.z - TREE_RADIUS - minZ) / size)), j1 = Math.min(nz - 1, Math.floor((camera.z + TREE_RADIUS - minZ) / size));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const x = minX + i * size, z = minZ + j * size;
+        const d = Math.hypot(Math.max(x - camera.x, 0, camera.x - x - size), Math.max(z - camera.z, 0, camera.z - z - size));
+        if (d > TREE_RADIUS) continue;
+        const tile = j * nx + i;
+        const block = this.blocks.get(tile);
+        if (block) {
+          block.mesh.count = Math.ceil(block.mesh.instanceMatrix.count * share(d));
+          block.mesh.geometry = d < ROUND_NEAR ? this.round : this.rough;
+        }
+        else todo.push({ tile, i, j, d });
+      }
+    }
+    todo.sort((a, b) => a.d - b.d);
+    let built = 0;
+    for (const t of todo) {
+      if (built >= BUILDS_PER_FRAME) break;
+      const pixels = this.photos.tilePixels(t.i, t.j);
+      if (!pixels) continue;
+      const set = placeTrees({ pixels, px: tiles.px, x0: minX + t.i * size, z0: minZ + t.j * size, size, seed: t.tile }, this.world);
+      const mesh = this.instances(set, t.d < ROUND_NEAR ? this.round : this.rough);
+      mesh.count = Math.ceil(set.count * share(t.d));
+      this.blocks.set(t.tile, { mesh, cx: minX + (t.i + 0.5) * size, cz: minZ + (t.j + 0.5) * size });
+      this.group.add(mesh);
+      built++;
+    }
+  }
+
+  dispose(): void {
+    for (const b of this.blocks.values()) b.mesh.dispose();
+    this.blocks.clear();
+    this.round.dispose();
+    this.rough.dispose();
+    this.material.dispose();
+  }
+
+  private instances(set: TreeSet, geometry: BufferGeometry): InstancedMesh {
+    const mesh = new InstancedMesh(geometry, this.material, Math.max(1, set.count));
+    mesh.name = 'trees (tile)';
+    const mat = mesh.instanceMatrix.array as Float32Array;
+    const colors = new Float32Array(Math.max(1, set.count) * 3);
+    const c = new Color();
+    for (let k = 0; k < set.count; k++) {
+      const d = set.data.subarray(k * TREE_STRIDE, (k + 1) * TREE_STRIDE);
+      const [x, y, z, w, h, turn] = d;
+      const cos = Math.cos(turn), sin = Math.sin(turn);
+      // Column-major: rotate about y, scale (w, h, w), translate.
+      mat.set([cos * w, 0, -sin * w, 0, 0, h, 0, 0, sin * w, 0, cos * w, 0, x, y, z, 1], k * 16);
+      c.setRGB(d[6] * COLOR_GAIN, d[7] * COLOR_GAIN, d[8] * COLOR_GAIN, 'srgb');
+      colors.set([c.r, c.g, c.b], k * 3);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor = new InstancedBufferAttribute(colors, 3);
+    mesh.count = set.count;
+    mesh.computeBoundingSphere();
+    return mesh;
+  }
+}
+
+/** Share of a tile's trees drawn at distance `d` from the camera. */
+function share(d: number): number {
+  return d <= NEAR ? 1 : 1 - (1 - FAR_SHARE) * smoothstep(NEAR, TREE_RADIUS, d);
+}
+
+/**
+ * A rounded crown, 1 m wide, standing on y = 0: a ball (20 or 80 triangles) with smooth normals,
+ * a little lumpy so the crowns don't read as identical spheres.
+ */
+function crownGeometry(detail: 0 | 1): BufferGeometry {
+  const ball = mergeVertices(new IcosahedronGeometry(0.5, detail).deleteAttribute('normal').deleteAttribute('uv'));
+  const pos = ball.getAttribute('position') as BufferAttribute;
+  const normals = new Float32Array(pos.count * 3);
+  for (let v = 0; v < pos.count; v++) {
+    const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v), l = Math.hypot(x, y, z);
+    normals.set([x / l, y / l, z / l], v * 3);
+    // Lumps, then flatter underneath and fuller on top, like a tree crown; stand it on the ground.
+    const lump = detail ? 0.88 + 0.24 * hash(v, 11, 13, 17) : 1;
+    pos.setXYZ(v, x * lump, (y < 0 ? y * 0.7 : y) * lump + 0.35, z * lump);
+  }
+  ball.setAttribute('normal', new BufferAttribute(normals, 3));
+  ball.computeBoundingSphere();
+  return ball;
+}
+
+/** Lambert, tinted per tree, darker toward the bottom, shrinking away near the edge of the range. */
+function crownMaterial(): MeshLambertMaterial {
+  const material = new MeshLambertMaterial({ color: 0xffffff });
+  material.name = 'tree crowns';
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vCrownY;')
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `#include <begin_vertex>
+        vCrownY = position.y;
+        {
+          vec3 base = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float d = distance(base.xz, cameraPosition.xz);
+          transformed *= 1.0 - smoothstep(${(TREE_RADIUS - FADE).toFixed(1)}, ${TREE_RADIUS.toFixed(1)}, d);
+        }`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vCrownY;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.55, 1.1, clamp(vCrownY, 0.0, 1.0));');
+  };
+  material.customProgramCacheKey = () => 'tree-crowns-v1';
+  return material;
+}
+
+function smoothstep(e0: number, e1: number, v: number): number {
+  const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Deterministic 0..1 from integers. */
+function hash(a: number, b: number, c: number, d: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b, 0xc2b2ae35) ^ Math.imul(c, 0x27d4eb2f) ^ Math.imul(d, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}

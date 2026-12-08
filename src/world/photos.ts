@@ -95,6 +95,16 @@ export class GroundPhotos {
     this.ctx2d = this.canvas.getContext('2d', { willReadFrequently: true })!;
   }
 
+  /** The 4 m pixels (RGBA, row 0 north) of detail tile i, j while it is loaded, else null. */
+  tilePixels(i: number, j: number): Uint8Array | null {
+    const { nx, nz, px } = this.meta.core.tiles;
+    if (i < 0 || j < 0 || i >= nx || j >= nz) return null;
+    const slot = this.indexData[j * nx + i] - 1;
+    if (slot < 0) return null;
+    const bytes = px * px * 4;
+    return (this.tiles.image.data as Uint8Array).subarray(slot * bytes, (slot + 1) * bytes);
+  }
+
   /** Detail tiles in use (for checks). */
   get loadedTiles(): number {
     return this.slots.filter((s) => s.tile >= 0).length;

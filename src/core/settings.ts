@@ -19,6 +19,8 @@ export interface Settings {
   cameraShake: boolean;
   /** Ground look: aerial photos, or the painted colors (lighter on old graphics cards). */
   ground: 'photos' | 'painted';
+  /** Trees where the photos show woods (off is lighter on old graphics cards). */
+  trees: boolean;
 }
 
 const KEY = 'tfs.settings.v1';
@@ -35,6 +37,7 @@ const DEFAULTS: Settings = {
   vario: false,
   cameraShake: true,
   ground: 'photos',
+  trees: true,
 };
 
 function load(): Settings {
@@ -61,6 +64,7 @@ function sanitize(s: Settings): Settings {
     vario: s.vario === true,
     cameraShake: s.cameraShake !== false,
     ground: s.ground === 'painted' ? 'painted' : 'photos',
+    trees: s.trees !== false,
   };
 }
 

@@ -20,7 +20,8 @@ export class PlaceholderHud implements Hud {
       `HDG  ${String(deg(s.heading)).padStart(3, '0')}`,
       `THR  ${(s.throttle * 100).toFixed(0)}%  ${s.rpm.toFixed(0)} rpm  FUEL ${(s.fuel * 100).toFixed(0)}%`,
       s.stallWarning ? 'STALL' : '',
-      s.crashed ? 'CRASHED — press R' : '',
+      s.crashed ? `CRASHED: ${s.crashReason} (R to reset)` : '',
+      s.onGround ? 'ON WATER' : '',
       info.paused ? 'PAUSED' : '',
       `${info.cameraMode}  ${info.fps.toFixed(0)} fps`,
     ].filter(Boolean).join('\n');

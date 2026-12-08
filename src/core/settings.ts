@@ -8,10 +8,12 @@ export interface Settings {
   volume: number;
   /** Sound off, keeping the volume for when it comes back on. */
   muted: boolean;
+  /** Variometer beeps when climbing (helps find thermals). */
+  vario: boolean;
 }
 
 const KEY = 'tfs.settings.v1';
-const DEFAULTS: Settings = { speedUnits: 'kn', invertPitch: false, volume: 0.8, muted: false };
+const DEFAULTS: Settings = { speedUnits: 'kn', invertPitch: false, volume: 0.8, muted: false, vario: false };
 
 function load(): Settings {
   try {
@@ -30,6 +32,7 @@ function sanitize(s: Settings): Settings {
     invertPitch: s.invertPitch === true,
     volume: Number.isFinite(s.volume) ? Math.min(1, Math.max(0, s.volume)) : DEFAULTS.volume,
     muted: s.muted === true,
+    vario: s.vario === true,
   };
 }
 

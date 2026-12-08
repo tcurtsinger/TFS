@@ -13,6 +13,8 @@ export interface Settings {
   windSpeedKt: number;
   turbulence: 'off' | 'light' | 'strong';
   thermals: boolean;
+  /** Variometer beeps when climbing (helps find thermals). */
+  vario: boolean;
 }
 
 const KEY = 'tfs.settings.v1';
@@ -26,6 +28,7 @@ const DEFAULTS: Settings = {
   windSpeedKt: 8,
   turbulence: 'light',
   thermals: true,
+  vario: false,
 };
 
 function load(): Settings {
@@ -49,6 +52,7 @@ function sanitize(s: Settings): Settings {
     windSpeedKt: Number.isFinite(s.windSpeedKt) ? Math.min(30, Math.max(0, s.windSpeedKt)) : DEFAULTS.windSpeedKt,
     turbulence: s.turbulence === 'off' || s.turbulence === 'strong' ? s.turbulence : 'light',
     thermals: s.thermals !== false,
+    vario: s.vario === true,
   };
 }
 

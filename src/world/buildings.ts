@@ -36,8 +36,11 @@ const SINK = 0.5;
 const MIN_EAVES = 2.4;
 /** Footprints bigger than this get flat roofs (shops, schools, big barns), m². */
 const FLAT_AREA = 1_200;
-/** Lake Travis's full pool is this far over our 644 ft level: below it, footprints are on the dry bed. */
-const FULL_POOL_RISE = 11.4;
+/**
+ * Lake Travis's full pool, 681 ft (m): footprints below it beside the lake are docks on the dry bed
+ * while our water is lower. Absolute, so it still holds when the water rises to full pool.
+ */
+const TRAVIS_FULL_POOL = 207.6;
 
 /** Walls: limestone, cream and white stucco, tan and red-brown brick, grey stone (sRGB). */
 const WALLS = [0xd8c9ab, 0xe4ddcf, 0xcdb48c, 0xb9b3a6, 0xa97a5c, 0xd2c3a2, 0xc9c4b8, 0x9f9584];
@@ -105,7 +108,7 @@ export function standBuilding(f: Footprint, ground: Ground, travisLevel: number,
       minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
     }
   }
-  if (gmin < travisLevel + FULL_POOL_RISE && nearLevel(ground, c.x, c.z, travisLevel)) return null;
+  if (gmin < TRAVIS_FULL_POOL && nearLevel(ground, c.x, c.z, travisLevel)) return null;
 
   const area = signedArea(r);
   const house = f.kind === Kind.House || (f.kind === Kind.Unknown && area < 450);

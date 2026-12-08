@@ -38,7 +38,7 @@ Best times and scores stay in the browser, and so does the **flight log** on the
 
 The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one. Its Settings tab has a **HUD size** (small for big monitors, large for small laptops), and
 **Graphics**: high, or low for older graphics cards and laptops. Low draws one pixel per CSS pixel
-on high-density screens, skips the 0.5 m photos by the water (and their downloads), draws plainer
+on high-density screens, keeps the 0.5 m photos by the water only within 500 m, draws plainer
 tree crowns (80 triangles, no leaf clumps), and shortens the trees' range to 1.5 km and the
 buildings' to 2 km (`src/core/graphics.ts`).
 

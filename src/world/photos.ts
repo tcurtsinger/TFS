@@ -48,8 +48,13 @@ export interface ImageryMeta {
 
 /** The detail tiles: GPU slots (each 256 KB at 4 m, 1 MB at 2 m, plus mipmaps) and their range (m). */
 const DETAIL = { slots: 64, radius: 3_500 };
-/** The sharp squares: GPU slots (4 MB each plus mipmaps) and their range (m). */
-const SHARP = { slots: 24, radius: 1_000 };
+/** How many sharp squares to keep (GPU slots, 4 MB each plus mipmaps), and out to what range (m). */
+export interface SharpReach {
+  slots: number;
+  radius: number;
+}
+/** Unless told otherwise: the high graphics setting's (core/graphics.ts). */
+const SHARP: SharpReach = { slots: 24, radius: 1_000 };
 /** Tile downloads in flight at once, per layer. */
 const PARALLEL = 4;
 
@@ -293,14 +298,17 @@ export class GroundPhotos {
   /** The 1 km detail tiles. */
   readonly detail: TileLayer;
   private sharpLayer: TileLayer | null = null;
+  private sharpReach: SharpReach | null = null;
   private readonly anisotropy: number;
 
   /**
    * Load the metadata, the overview and the ring from the first of `baseUrls` that has them (the
-   * tiles stream in later). `sharp`: stream the sharp squares, when the set has them (setSharp).
+   * tiles stream in later). `sharp`: how far to stream the sharp squares, when the set has them
+   * (setSharp; null: not at all).
    */
   static async load(
-    baseUrls: string[], renderer: WebGLRenderer, onProgress: (fraction: number) => void = () => {}, sharp = true,
+    baseUrls: string[], renderer: WebGLRenderer, onProgress: (fraction: number) => void = () => {},
+    sharp: SharpReach | null = SHARP,
   ): Promise<GroundPhotos> {
     let lastError: unknown = null;
     for (const baseUrl of baseUrls) {
@@ -332,7 +340,7 @@ export class GroundPhotos {
     overview: ImageBitmap,
     ring: ImageBitmap,
     private readonly renderer: WebGLRenderer,
-    sharp: boolean,
+    sharp: SharpReach | null,
   ) {
     const anisotropy = (this.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()));
     this.overview = photoTexture(overview, anisotropy);
@@ -342,24 +350,28 @@ export class GroundPhotos {
     this.setSharp(sharp);
   }
 
-  /** The sharp squares near the water: null with the older photos, or while turned off. */
+  /** The sharp squares near the water: null with the older photos, or while they're off. */
   get sharp(): TileLayer | null {
     return this.sharpLayer;
   }
 
   /**
-   * Stream the sharp squares (when this set has them), or drop them and free their memory (the
-   * low graphics setting). The ground and roofs fall back to the detail tiles at once.
+   * Stream the sharp squares (when this set has them) out to `reach`, or (null) drop them and free
+   * their memory. A new reach starts a new layer, its slots sized to it (the squares come back
+   * from the browser's cache); meanwhile the ground and roofs show the detail tiles.
    */
-  setSharp(on: boolean): void {
+  setSharp(reach: SharpReach | null): void {
     const { core, sharp } = this.meta;
-    if (on && sharp && !this.sharpLayer) {
+    const want = sharp ? reach : null;
+    const same = want && this.sharpReach && want.slots === this.sharpReach.slots && want.radius === this.sharpReach.radius;
+    if (same || (!want && !this.sharpLayer)) return;
+    this.sharpLayer?.dispose();
+    this.sharpLayer = null;
+    this.sharpReach = want;
+    if (want && sharp) {
       this.sharpLayer = new TileLayer(
-        this.baseUrl, core, sharp, new Set(sharp.tiles), SHARP.radius, SHARP.slots, this.anisotropy, this.renderer,
+        this.baseUrl, core, sharp, new Set(sharp.tiles), want.radius, want.slots, this.anisotropy, this.renderer,
       );
-    } else if (!on && this.sharpLayer) {
-      this.sharpLayer.dispose();
-      this.sharpLayer = null;
     }
   }
 

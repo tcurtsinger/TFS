@@ -35,7 +35,7 @@ export interface WorldLoadOptions {
   preloadAt?: { x: number; z: number };
   /** Loading progress, 0..1, with a line saying what is loading. */
   onProgress?: (fraction: number, label: string) => void;
-  /** Graphics quality to start with (low loads no sharp photos); setGraphics changes it. */
+  /** Graphics quality to start with (low loads fewer sharp photos); setGraphics changes it. */
   graphics?: GraphicsQuality;
 }
 
@@ -75,7 +75,7 @@ export class LakeTravisWorld implements World {
     const [terrain, photos, buildings] = await Promise.all([
       loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
       // The sharp photos when downloaded (npm run fetch:imagery), else the committed ones.
-      GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show()), level.sharpPhotos).catch((err: unknown) => {
+      GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show()), level.sharp).catch((err: unknown) => {
         console.warn('Aerial photos unavailable, painting the ground instead:', err);
         return null;
       }),
@@ -196,7 +196,7 @@ export class LakeTravisWorld implements World {
    */
   setGraphics(quality: GraphicsQuality): void {
     const level = GRAPHICS[quality];
-    this.photos?.setSharp(level.sharpPhotos);
+    this.photos?.setSharp(level.sharp);
     this.trees?.setLevel(level.trees);
     this.buildings?.setRange(level.buildingRadius);
   }

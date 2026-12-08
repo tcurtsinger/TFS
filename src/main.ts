@@ -88,8 +88,11 @@ let photo = false;
 // A hidden tab stops the frames, and the flight would carry straight on when the player comes back:
 // pause instead (the action is taken on the first frame back, before any physics runs).
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) activities.log.save();
   if (document.hidden && !paused && !photo) input.trigger('togglePause');
 });
+// Keep the flight log when the page is closed (a hidden tab saves it above too).
+window.addEventListener('pagehide', () => activities.log.save());
 let fps = 60;
 
 startLoop({

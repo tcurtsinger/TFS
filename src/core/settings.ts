@@ -21,6 +21,8 @@ export interface Settings {
   ground: 'photos' | 'painted';
   /** Trees where the photos show woods (off is lighter on old graphics cards). */
   trees: boolean;
+  /** How big the flight display is drawn: small for big monitors, large for small laptops. */
+  hudSize: 'small' | 'normal' | 'large';
 }
 
 const KEY = 'tfs.settings.v1';
@@ -38,6 +40,7 @@ const DEFAULTS: Settings = {
   cameraShake: true,
   ground: 'photos',
   trees: true,
+  hudSize: 'normal',
 };
 
 function load(): Settings {
@@ -65,6 +68,7 @@ function sanitize(s: Settings): Settings {
     cameraShake: s.cameraShake !== false,
     ground: s.ground === 'painted' ? 'painted' : 'photos',
     trees: s.trees !== false,
+    hudSize: s.hudSize === 'small' || s.hudSize === 'large' ? s.hudSize : 'normal',
   };
 }
 

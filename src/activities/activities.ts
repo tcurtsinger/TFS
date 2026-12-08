@@ -6,6 +6,7 @@ import type { Scene } from 'three';
 import type { Aircraft, Weather, World } from '../core/contracts';
 import { LANDMARKS } from '../core/landmarks';
 import type { Activity, ActivityStatus } from './activity';
+import { FlightLog } from './flightLog';
 import { bestLandingText, LandingChallenge } from './landingChallenge';
 import { bestTourText, ScenicTour, TOURS } from './tour';
 
@@ -21,6 +22,8 @@ export interface ActivityChoice {
 
 export class Activities {
   private current: Activity | null = null;
+  /** Time aloft, distance and landings: this flight and all flights. */
+  readonly log = new FlightLog();
 
   constructor(
     private readonly scene: Scene,
@@ -77,10 +80,13 @@ export class Activities {
     // begin() first: a landing picks its direction from the wind now, which moves the start.
     this.current?.begin();
     this.aircraft.reset(this.world, this.current?.start);
+    this.log.newFlight();
   }
 
+  /** Call once per rendered frame, after physics. */
   update(dt: number, paused: boolean): void {
     this.current?.update(dt, this.aircraft, paused);
+    this.log.update(dt, this.aircraft.state, this.aircraft.events, paused);
   }
 
   status(): ActivityStatus | null {

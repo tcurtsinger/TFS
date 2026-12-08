@@ -6,6 +6,10 @@ import { KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { saveSettings, settings } from '../core/settings';
 import { applyPreset, matchingPreset, WEATHER_PRESETS } from '../core/weatherPresets';
 import type { Activities } from '../activities/activities';
+import { formatDistance } from '../activities/activity';
+import { formatAloft, formatSink, type LogEntry } from '../activities/flightLog';
+import { bestLandingAnywhere } from '../activities/records';
+import { LANDMARKS } from '../core/landmarks';
 import type { GameInput } from '../input/gameInput';
 import './hud.css';
 
@@ -37,6 +41,14 @@ const onOff = (key: string) => `<span class="seg" data-${key}><button data-v="on
 /** The tabs under the buttons: what to fly, the weather, the keys, the settings. */
 const TABS = [['fly', 'Fly'], ['weather', 'Weather'], ['keys', 'Keys'], ['settings', 'Settings']] as const;
 type Tab = (typeof TABS)[number][0];
+
+/** The flight log's rows: a label, and how to show it for one flight or all of them. */
+const LOG_ROWS: [string, (e: LogEntry) => string][] = [
+  ['Time aloft', (e) => formatAloft(e.seconds)],
+  ['Distance flown', (e) => formatDistance(e.meters)],
+  ['Landings', (e) => String(e.landings)],
+  ['Softest landing', (e) => formatSink(e.softest)],
+];
 
 const table = (rows: [string, string][]) =>
   `<table class="keys">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
@@ -73,6 +85,11 @@ export class PauseMenu {
           <section role="tabpanel" id="panel-fly" aria-labelledby="tab-fly" data-panel="fly">
             <div class="acts" data-acts></div>
             <p class="about" data-about></p>
+            <div class="log">
+              <h2>Flight log</h2>
+              <table class="log-table" data-log-table></table>
+              <p class="note" data-log-note></p>
+            </div>
           </section>
           <section role="tabpanel" id="panel-weather" aria-labelledby="tab-weather" data-panel="weather">
             <div class="form">
@@ -93,6 +110,7 @@ export class PauseMenu {
             <div class="form">
               <span class="lbl">Speed</span><span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span>
               <span class="lbl">Pitch</span><span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span>
+              <span class="lbl">HUD size</span><span class="row"><span class="seg" data-hud-size><button data-v="small">small</button><button data-v="normal">normal</button><button data-v="large">large</button></span><span class="note">small for big monitors, large for small laptops</span></span>
               <span class="lbl">Ground</span><span class="row"><span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span><span class="note">painted colors are lighter on old graphics cards</span></span>
               <span class="lbl">Trees</span><span class="row">${onOff('trees')}<span class="note">heavy on old graphics cards</span></span>
               <span class="lbl">Camera shake</span><span class="row">${onOff('shake')}<span class="note">with stall buffet and water chop, and a bob with g-load</span></span>
@@ -125,6 +143,13 @@ export class PauseMenu {
       }
     });
     this.onOff('[data-trees]', (on) => (settings.trees = on));
+    this.q('[data-hud-size]').addEventListener('click', (e) => {
+      const v = (e.target as HTMLElement).dataset.v;
+      if (v === 'small' || v === 'normal' || v === 'large') {
+        settings.hudSize = v;
+        this.saveAndSync();
+      }
+    });
     this.q('[data-pitch]').addEventListener('click', (e) => {
       const v = (e.target as HTMLElement).dataset.v;
       if (v) {
@@ -241,6 +266,7 @@ export class PauseMenu {
     go.textContent = start ? 'Start flying' : 'Resume';
     this.q('[data-reset]').style.display = start ? 'none' : '';
     this.fillActivities();
+    this.fillLog(start);
     go.focus({ preventScroll: true });
   }
 
@@ -264,6 +290,27 @@ export class PauseMenu {
     }
   }
 
+  /**
+   * The flight log: this flight (not on the start screen) and all flights, and the best landing
+   * challenge score. Before anything is logged, one line on what it will show.
+   */
+  private fillLog(start: boolean): void {
+    const { flight, total } = this.activities.log;
+    const table = this.q('[data-log-table]');
+    const empty = total.seconds < 1 && total.landings === 0;
+    table.hidden = empty;
+    table.innerHTML =
+      `<tr><th></th>${start ? '' : '<th>This flight</th>'}<th>All flights</th></tr>` +
+      LOG_ROWS.map(([label, show]) => `<tr><td>${label}</td>${start ? '' : `<td>${show(flight)}</td>`}<td>${show(total)}</td></tr>`).join('');
+    const best = bestLandingAnywhere();
+    const where = best && LANDMARKS.find((l) => l.id === best.marinaId)?.name;
+    this.q('[data-log-note]').textContent = empty
+      ? 'Your log fills in as you fly: time aloft, distance flown and landings on the water.'
+      : best
+        ? `Best landing challenge: ${best.score} / 100${where ? ` at ${where}` : ''}.`
+        : '';
+  }
+
   private saveAndSync(): void {
     saveSettings();
     this.syncSettings();
@@ -278,6 +325,7 @@ export class PauseMenu {
     }
     this.pressed('[data-ground]', settings.ground);
     this.pressed('[data-trees]', settings.trees ? 'on' : 'off');
+    this.pressed('[data-hud-size]', settings.hudSize);
     this.q('[data-pitch-note]').textContent = settings.invertPitch ? '↑ = nose up' : '↑ = nose down';
     this.q<HTMLInputElement>('[data-volume]').value = String(Math.round(settings.volume * 100));
     this.q('[data-mute]').setAttribute('aria-pressed', String(settings.muted));

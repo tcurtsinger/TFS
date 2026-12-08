@@ -3,9 +3,41 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Fly a float ultralight over the real Lake Travis, Texas, in your browser." />
+    <meta name="theme-color" content="#0b1420" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Lake Travis Ultralight</title>
+    <style>
+      /* Loading screen: inline so it shows before the scripts and styles arrive. */
+      #loading {
+        position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+        background: radial-gradient(ellipse at 50% 40%, #1d4152 0%, #0b1420 70%);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        color: #e5edf5; transition: opacity 0.5s ease;
+      }
+      #loading[data-state="done"] { opacity: 0; pointer-events: none; }
+      #loading .ld { width: min(420px, 80vw); text-align: center; }
+      #loading .ld-eyebrow { font-size: 13px; font-weight: 600; line-height: 1; letter-spacing: 0.18em; text-transform: uppercase; color: #7dd3fc; }
+      #loading .ld-title { margin: 12px 0 28px; font-size: 34px; font-weight: 700; color: #fff; }
+      #loading .ld-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; position: relative; }
+      #loading .ld-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: #fbbf24; transition: width 0.2s ease; }
+      #loading[data-state="busy"] .ld-bar i, #loading:not([data-state]) .ld-bar i { width: 30%; animation: ld-slide 1.2s ease-in-out infinite; }
+      #loading .ld-label { margin-top: 14px; font-size: 15px; color: #b6c4d3; min-height: 1.4em; }
+      #loading[data-state="failed"] .ld-bar i { background: #f43f5e; animation: none; }
+      #loading[data-state="failed"] .ld-label { color: #fda4af; }
+      @keyframes ld-slide { from { left: -30%; } to { left: 100%; } }
+    </style>
   </head>
   <body>
+    <div id="loading">
+      <div class="ld">
+        <div class="ld-eyebrow">Lake Travis · Texas</div>
+        <div class="ld-title">Lake Travis Ultralight</div>
+        <div class="ld-bar"><i data-bar></i></div>
+        <div class="ld-label" data-label>Loading the lake…</div>
+      </div>
+      <noscript>This game needs JavaScript turned on.</noscript>
+    </div>
     <div id="app"></div>
     <div id="hud"></div>
     <script type="module" src="/src/main.ts"></script>

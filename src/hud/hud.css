@@ -90,5 +90,33 @@
 .ghud .g-banner kbd { font: 600 12px/1 var(--ui-font); padding: 2px 6px; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 4px; }
 .ghud .g-banner.on { display: flex; }
 .ghud .g-stall { top: 300px; background: rgba(225, 29, 72, 0.88); animation: g-pulse 0.6s ease-in-out infinite alternate; }
-.ghud .g-crash { top: 380px; background: rgba(15, 23, 42, 0.88); letter-spacing: 0.02em; font-size: 24px; }
 @keyframes g-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+
+/* ---- crash screen ---- */
+.crash { position: absolute; inset: 0; display: none; align-items: flex-end; justify-content: center; padding-bottom: 16vh; pointer-events: none; font-family: var(--ui-font); }
+.crash.on { display: flex; }
+.crash-card {
+  pointer-events: auto; min-width: min(460px, 90vw); padding: 22px 28px; border-radius: 16px; text-align: center;
+  background: rgba(15, 22, 32, 0.86); border: 1px solid rgba(244, 63, 94, 0.45); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  color: #e5edf5; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.crash-eyebrow { font: 700 13px/1 var(--ui-font); letter-spacing: 0.2em; text-transform: uppercase; color: #fb7185; }
+.crash-why { margin: 10px 0 6px; font: 700 26px/1.2 var(--ui-font); color: #fff; }
+.crash-impact { font: 500 16px/1.4 var(--num-font); color: #b6c4d3; min-height: 1.4em; }
+.crash-actions { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 18px; }
+.crash .btn {
+  font: 600 17px/1 var(--ui-font); padding: 13px 28px; border-radius: 10px; cursor: pointer;
+  background: #fbbf24; border: 1px solid #fbbf24; color: #1a1406;
+}
+.crash .btn:hover { filter: brightness(1.1); }
+.crash .btn:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; }
+.crash-hint { font-size: 13px; color: #8696a8; }
+.crash kbd {
+  display: inline-block; min-width: 22px; padding: 2px 6px; text-align: center; font: 600 12px/1.2 var(--ui-font); color: #fff;
+  background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.22); border-bottom-width: 2px; border-radius: 5px;
+}
+
+/* ---- pause screen: sound ---- */
+.menu .sound { display: inline-flex; align-items: center; gap: 8px; }
+.menu .sound input[type="range"] { width: 110px; accent-color: #fbbf24; }
+.menu .sound .seg button { min-width: 56px; }

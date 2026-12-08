@@ -37,6 +37,7 @@ scene.add(aircraft.object3d);
 const input = new GameInput(renderer.domElement);
 // Wind, gusts and thermals follow the pause-screen settings.
 const weather = new LakeWeather(world, settings);
+world.setWeather(weather);
 onSettingsChange((s) => weather.configure(s));
 const activities = new Activities(scene, world, aircraft, weather);
 // Aerial photos or painted ground, from the pause screen.

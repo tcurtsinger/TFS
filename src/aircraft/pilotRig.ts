@@ -10,7 +10,8 @@ import {
   SphereGeometry, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { PartBin, alongMatrix, at, tube } from './modelParts';
+import { PartBin, alongMatrix, at, paint, tube, type PieceTags } from './modelParts';
+import { COLOR_SCHEMES } from './colorSchemes';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
@@ -42,7 +43,7 @@ export const SHIN = 0.44;
 export const PEDAL_TRAVEL = 0.07;
 
 const C = {
-  jacket: 0x2f4b6e,
+  jacket: COLOR_SCHEMES.classic.jacket,
   pants: 0x3a3f47,
   glove: 0x26282b,
   boot: 0x3b2a1f,
@@ -138,11 +139,18 @@ export class PilotRig {
     this.joints = this.rest;
     const r = this.rest;
     const pieces: BufferGeometry[] = [];
+    // Where the tagged pieces (the jacket) land in the merged mesh, for setJacket.
+    const tags: PieceTags = {};
+    let first = 0;
     const part = (bone: B, fill: (bin: PartBin) => void) => {
       const bin = new PartBin();
       fill(bin);
       const g = bin.merge();
       const n = g.getAttribute('position').count;
+      for (const [tag, ranges] of Object.entries((g.userData.tags ?? {}) as PieceTags)) {
+        for (const [at0, count] of ranges) (tags[tag] ??= []).push([first + at0, count]);
+      }
+      first += n;
       const idx = new Uint16Array(n * 4), wt = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) {
         idx[4 * i] = bone;
@@ -152,13 +160,13 @@ export class PilotRig {
       g.setAttribute('skinWeight', new BufferAttribute(wt, 4));
       pieces.push(g);
     };
-    const limb = (bin: PartBin, a: Vector3, b: Vector3, radius: number, color: number) =>
-      bin.add(new CapsuleGeometry(radius, Math.max(0.01, a.distanceTo(b)), 4, 10), color, alongMatrix(a, b));
+    const limb = (bin: PartBin, a: Vector3, b: Vector3, radius: number, color: number, tag?: string) =>
+      bin.add(new CapsuleGeometry(radius, Math.max(0.01, a.distanceTo(b)), 4, 10), color, alongMatrix(a, b), tag);
     for (const k of [0, 1]) {
       const [s, e, w] = r.arms[k];
-      part(k === 0 ? B.LeftUpper : B.RightUpper, (bin) => limb(bin, s, e, 0.05, C.jacket));
+      part(k === 0 ? B.LeftUpper : B.RightUpper, (bin) => limb(bin, s, e, 0.05, C.jacket, 'jacket'));
       part(k === 0 ? B.LeftFore : B.RightFore, (bin) => {
-        limb(bin, e, w, 0.045, C.jacket);
+        limb(bin, e, w, 0.045, C.jacket, 'jacket');
         // The left glove round the knob (the right one is on the stick).
         if (k === 0) bin.add(new SphereGeometry(0.048, 12, 8), C.glove, at(r.knob.x + 0.005, r.knob.y, r.knob.z + 0.02));
       });
@@ -177,6 +185,7 @@ export class PilotRig {
     });
     const geometry = mergeGeometries(pieces, false);
     if (!geometry) throw new Error('pilot rig: pieces could not be merged');
+    geometry.userData = { tags };
     for (const p of pieces) p.dispose();
     this.mesh = new SkinnedMesh(geometry, material);
     this.mesh.name = 'pilot limbs, pedals and throttle';
@@ -192,6 +201,11 @@ export class PilotRig {
     this.mesh.bind(new Skeleton(this.bones));
     // The limbs move a few cm: keep them drawn.
     this.mesh.frustumCulled = false;
+  }
+
+  /** Repaint the sleeves (the aircraft's colour scheme). */
+  setJacket(color: number): void {
+    paint(this.mesh.geometry, color, 'jacket');
   }
 
   /** Pose for the stick's grip (glove centre, body metres), the throttle (0..1) and rudder (−1..1). */

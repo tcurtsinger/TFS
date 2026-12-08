@@ -36,7 +36,7 @@ Pick one on the start or pause screen; Reset (Backspace) starts it again.
 
 Best times and scores stay in the browser, and so does the **flight log** on the Fly tab: time aloft, distance flown, landings on the water and the softest one, for this flight and all flights.
 
-The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one. Its Settings tab has a **HUD size** (small for big monitors, large for small laptops), and
+The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one. Its Settings tab has the **Aircraft** colours (classic red and yellow, lake, cedar or texas: the sail's trim and pinstripe, the floats and the pilot's jacket, in `src/aircraft/colorSchemes.ts`), a **HUD size** (small for big monitors, large for small laptops), and
 **Graphics**: auto (the default), high, or low for older graphics cards and laptops. Auto draws
 at high until the frame rate in flight stays under 45 fps for 5 s (after the first 10 s of flying),
 then drops to low once, says so, and starts at low on later visits; picking a level forgets that

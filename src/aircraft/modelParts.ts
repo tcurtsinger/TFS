@@ -8,11 +8,19 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const KEEP = new Set(['position', 'normal', 'uv']);
 
+/**
+ * Where the pieces added with each tag ended up in a merged geometry: [first vertex, count] pairs.
+ * Kept as the geometry's `userData.tags`, so `paint` can recolour them (aircraft colour schemes).
+ */
+export type PieceTags = Record<string, [number, number][]>;
+
 /** Pieces for one mesh: each placed by a matrix and given one vertex colour, merged at the end. */
 export class PartBin {
   private readonly pieces: BufferGeometry[] = [];
+  private readonly tagged: (string | undefined)[] = [];
 
-  add(geometry: BufferGeometry, color: number, matrix?: Matrix4): this {
+  /** `tag`: name the piece, so `paint` can recolour it later. */
+  add(geometry: BufferGeometry, color: number, matrix?: Matrix4, tag?: string): this {
     const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
     for (const name of Object.keys(g.attributes)) if (!KEEP.has(name)) g.deleteAttribute(name);
     if (!g.getAttribute('normal')) g.computeVertexNormals();
@@ -29,6 +37,7 @@ export class PartBin {
     g.setAttribute('color', new BufferAttribute(col, 3));
     g.clearGroups();
     this.pieces.push(g);
+    this.tagged.push(tag);
     return this;
   }
 
@@ -37,13 +46,36 @@ export class PartBin {
   }
 
   merge(): BufferGeometry {
+    const tags: PieceTags = {};
+    let first = 0;
+    this.pieces.forEach((p, i) => {
+      const n = p.getAttribute('position').count;
+      const tag = this.tagged[i];
+      if (tag) (tags[tag] ??= []).push([first, n]);
+      first += n;
+    });
     const g = mergeGeometries(this.pieces, false);
     if (!g) throw new Error('aircraft model: pieces could not be merged');
     for (const p of this.pieces) p.dispose();
     this.pieces.length = 0;
+    this.tagged.length = 0;
+    g.userData = Object.keys(tags).length ? { tags } : {};
     g.computeBoundingSphere();
     return g;
   }
+}
+
+const _color = new Color();
+
+/** Recolour a merged geometry: the pieces added with `tag`, or all of it. */
+export function paint(g: BufferGeometry, color: number, tag?: string): void {
+  const col = g.getAttribute('color') as BufferAttribute;
+  const ranges = tag ? ((g.userData.tags as PieceTags | undefined)?.[tag] ?? []) : [[0, col.count]];
+  _color.set(color);
+  for (const [first, count] of ranges) {
+    for (let i = first; i < first + count; i++) col.setXYZ(i, _color.r, _color.g, _color.b);
+  }
+  col.needsUpdate = true;
 }
 
 const _y = new Vector3();

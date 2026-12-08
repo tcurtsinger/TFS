@@ -1,4 +1,5 @@
 import type { GraphicsQuality } from './graphics';
+import { isColorScheme, type ColorSchemeId } from '../aircraft/colorSchemes';
 
 /** Player settings, changed on the pause screen and kept in localStorage between visits. */
 export interface Settings {
@@ -32,6 +33,8 @@ export interface Settings {
   buildings: boolean;
   /** How big the flight display is drawn: small for big monitors, large for small laptops. */
   hudSize: 'small' | 'normal' | 'large';
+  /** The aircraft's colours: sail trim, floats and the pilot's jacket (aircraft/colorSchemes.ts). */
+  colors: ColorSchemeId;
 }
 
 const KEY = 'tfs.settings.v1';
@@ -54,6 +57,7 @@ const DEFAULTS: Settings = {
   trees: true,
   buildings: true,
   hudSize: 'normal',
+  colors: 'classic',
 };
 
 function load(): Settings {
@@ -89,6 +93,7 @@ function sanitize(s: Settings): Settings {
     trees: s.trees !== false,
     buildings: s.buildings !== false,
     hudSize: s.hudSize === 'small' || s.hudSize === 'large' ? s.hudSize : 'normal',
+    colors: isColorScheme(s.colors) ? s.colors : 'classic',
   };
 }
 

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, Line3, Mesh, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, Color, Line3, Mesh, Raycaster, Vector3, type Object3D } from 'three';
 import { buildUltralightModel } from './ultralightModel';
 import { ULTRALIGHT as U } from './ultralightConfig';
 import { AILERON_MAX, ELEVATOR_MAX, RUDDER_MAX, surfaceAngles } from './controlSurfaces';
 import { altimeterAngles, asiAngle, inclinometerBall, tachAngle } from './cockpitGauges';
 import { SLIP_FULL, slipBall } from '../core/slip';
+import { COLOR_SCHEMES, type ColorScheme } from './colorSchemes';
 import {
   FOREARM, LEVER_FULL, LEVER_IDLE, PEDAL_TRAVEL, SHIN, THIGH, UPPER_ARM, knobAt, leverTilt, pilotJoints,
 } from './pilotRig';
@@ -178,6 +179,59 @@ describe('aircraft model', () => {
     expect(low()).toBeGreaterThan(Math.min(...U.floats.points.map((p) => p.y)) + 0.2);
     m.setWaterRudders(0);
     expect(low()).toBeCloseTo(down, 5);
+  });
+
+  it('repaints the sail, trim, floats and jacket in each colour scheme, and nothing else', () => {
+    const m = buildUltralightModel();
+    /** How many of the mesh's vertices have this colour. */
+    const count = (o: Object3D, hex: number) => {
+      const c = new Color(hex), col = (o as Mesh).geometry.getAttribute('color');
+      let n = 0;
+      for (let i = 0; i < col.count; i++) {
+        if (Math.abs(col.getX(i) - c.r) + Math.abs(col.getY(i) - c.g) + Math.abs(col.getZ(i) - c.b) < 1e-4) n++;
+      }
+      return n;
+    };
+    const total = (o: Object3D) => (o as Mesh).geometry.getAttribute('color').count;
+    const part = (name: string) => m.root.getObjectByName(name)!;
+    const [floats, tail, blades, soft] = ['floats', 'tail', 'blades', 'pilot and seat'].map(part);
+    const limbs = m.parts.pilot.mesh;
+    const classic = COLOR_SCHEMES.classic;
+    // Built in the classic scheme: what each scheme should repaint, and what it must leave alone.
+    const spinner = count(blades, classic.trim), jacket = count(soft, classic.jacket), sleeves = count(limbs, classic.jacket);
+    const red = count(soft, 0xc8372d), tips = count(blades, 0xf2c230);
+    expect(spinner).toBeGreaterThan(0);
+    expect(jacket).toBeGreaterThan(0);
+    expect(sleeves).toBeGreaterThan(0);
+    expect(tips).toBeGreaterThan(0);
+    const schemes: ColorScheme[] = [...Object.values(COLOR_SCHEMES), classic];
+    for (const s of schemes) {
+      m.setScheme(s);
+      expect(count(floats, s.floats)).toBe(total(floats));
+      expect(count(tail, s.sail)).toBe(total(tail));
+      expect(count(m.parts.elevator, s.trim)).toBe(total(m.parts.elevator));
+      expect(count(m.parts.rudder, s.trim)).toBe(total(m.parts.rudder));
+      expect(count(blades, s.trim)).toBe(spinner + (s.trim === 0xf2c230 ? tips : 0));
+      expect(count(blades, 0xf2c230)).toBe(tips + (s.trim === 0xf2c230 ? spinner : 0));
+      expect(count(soft, s.jacket)).toBe(jacket);
+      expect(count(limbs, s.jacket)).toBe(sleeves);
+      // The fuel cap stays red.
+      expect(count(soft, 0xc8372d)).toBe(red + (s.jacket === 0xc8372d ? jacket : 0));
+    }
+  });
+
+  it('has schemes whose trim, stripe and jacket stand out', () => {
+    /** Rough distance between two colours, 0..~1.7 (sRGB components). */
+    const apart = (a: number, b: number) => {
+      const x = new Color(a), y = new Color(b);
+      return Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b);
+    };
+    for (const s of Object.values(COLOR_SCHEMES)) {
+      expect(apart(s.trim, s.sail)).toBeGreaterThan(0.4);
+      expect(apart(s.stripe, s.trim)).toBeGreaterThan(0.3);
+      // Against the pants (0x3a3f47) and the seat, so the jacket reads as its own piece.
+      expect(apart(s.jacket, 0x3a3f47)).toBeGreaterThan(0.05);
+    }
   });
 
   it('draws in about 20 calls', () => {

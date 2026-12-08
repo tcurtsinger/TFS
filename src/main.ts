@@ -8,6 +8,7 @@ import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
 import { GRAPHICS, type GraphicsQuality } from './core/graphics';
 import { FrameWatch, graphicsFor, rememberAutoLow } from './core/autoGraphics';
+import { COLOR_SCHEMES } from './aircraft/colorSchemes';
 import { FlightAudio } from './audio/flightAudio';
 import { Spray } from './effects/spray';
 import { AircraftShadow } from './effects/shadow';
@@ -44,6 +45,12 @@ const world = await LakeTravisWorld.load(scene, renderer, {
 const aircraft = new FloatUltralight(world);
 // The metal, floats and windscreen reflect the same sky as the lake.
 aircraft.model.setEnvironment(world.envMap);
+// Its colours, from the pause screen.
+let colors = settings.colors;
+aircraft.model.setScheme(COLOR_SCHEMES[colors]);
+onSettingsChange((s) => {
+  if (s.colors !== colors) aircraft.model.setScheme(COLOR_SCHEMES[(colors = s.colors)]);
+});
 scene.add(aircraft.object3d);
 // Its shadow on the water and ground, cast along the sun (judging the last few feet of a landing).
 const shadow = new AircraftShadow(world.sunDirection);

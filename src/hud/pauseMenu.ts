@@ -5,6 +5,7 @@
 import { KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { saveSettings, settings } from '../core/settings';
 import { forgetAutoLow, graphicsFor } from '../core/autoGraphics';
+import { COLOR_SCHEMES, isColorScheme } from '../aircraft/colorSchemes';
 import { applyPreset, matchingPreset, WEATHER_PRESETS } from '../core/weatherPresets';
 import type { Activities } from '../activities/activities';
 import { formatDistance } from '../activities/activity';
@@ -46,6 +47,14 @@ const GAMEPAD: [string, string][] = [
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const KN_TO_MPH = MPH_PER_MPS / KNOTS_PER_MPS;
 /** Two-way choice buttons: on / off. */
+const hexColor = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+/** One button per colour scheme, each showing its trim, floats and jacket. */
+const schemeButtons = Object.entries(COLOR_SCHEMES)
+  .map(([id, s]) => {
+    const chips = [s.trim, s.floats, s.jacket].map((c) => `<i style="background:${hexColor(c)}"></i>`).join('');
+    return `<button data-v="${id}"><span class="chips" aria-hidden="true">${chips}</span>${s.name}</button>`;
+  })
+  .join('');
 const onOff = (key: string) => `<span class="seg" data-${key}><button data-v="on">on</button><button data-v="off">off</button></span>`;
 
 /** The tabs under the buttons: what to fly, the weather, the keys, the settings. */
@@ -129,6 +138,7 @@ export class PauseMenu {
             <div class="form">
               <span class="lbl">Speed</span><span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span>
               <span class="lbl">Pitch</span><span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span>
+              <span class="lbl">Aircraft</span><span class="row"><span class="seg" data-colors>${schemeButtons}</span></span>
               <span class="lbl">HUD size</span><span class="row"><span class="seg" data-hud-size><button data-v="small">small</button><button data-v="normal">normal</button><button data-v="large">large</button></span><span class="note">small for big monitors, large for small laptops</span></span>
               <span class="lbl">Graphics</span><span class="row"><span class="seg" data-graphics><button data-v="auto">auto</button><button data-v="high">high</button><button data-v="low">low</button></span><span class="note" data-graphics-note></span></span>
               <span class="lbl">Ground</span><span class="row"><span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span><span class="note">painted colors are lighter on old graphics cards</span></span>
@@ -153,6 +163,13 @@ export class PauseMenu {
       const v = (e.target as HTMLElement).dataset.v;
       if (v === 'kn' || v === 'mph') {
         settings.speedUnits = v;
+        this.saveAndSync();
+      }
+    });
+    this.q('[data-colors]').addEventListener('click', (e) => {
+      const v = (e.target as HTMLElement).closest('button')?.dataset.v;
+      if (isColorScheme(v)) {
+        settings.colors = v;
         this.saveAndSync();
       }
     });
@@ -474,6 +491,7 @@ export class PauseMenu {
     for (const b of this.q('[data-pitch]').children) {
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.v === 'inverted') === settings.invertPitch));
     }
+    this.pressed('[data-colors]', settings.colors);
     this.pressed('[data-graphics]', settings.graphics);
     this.graphicsNote();
     this.pressed('[data-ground]', settings.ground);

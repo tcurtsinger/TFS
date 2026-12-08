@@ -12,8 +12,15 @@
  *   Camera   C                       Y
  *   Look     drag mouse, wheel zoom  Right stick, click to recentre
  *   Map      M                       X
+ *   Photo    H                       Left stick click
  *   Pause    Esc or P                Menu (Start)
  *   Reset    Backspace               View (Back)
+ *
+ * In photo mode the flight controls hold still and the same keys fly the free camera:
+ *   Move     W/S A/D (or arrows)     Left stick
+ *   Down/up  Q/E (or F/R)            LT/RT
+ *   Faster   Shift                   RB
+ *   Save     Enter or Space          A
  */
 import type { Actions, Controls, Input } from '../core/contracts';
 import { settings } from '../core/settings';
@@ -32,6 +39,11 @@ export interface LookInput {
   zoom: number;
   /** One-shot: snap the view back to straight ahead. */
   recenter: boolean;
+  /** Photo mode's free camera: move −1..1 (forward, right, up) and go faster. Zero otherwise. */
+  moveForward: number;
+  moveRight: number;
+  moveUp: number;
+  fast: boolean;
 }
 
 export type ActionName = keyof Actions;
@@ -51,8 +63,10 @@ const EXPO = 0.35;
 
 const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace',
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyC', 'KeyP', 'KeyM',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyC', 'KeyP', 'KeyM', 'KeyH',
 ]);
+/** Kept from the page only in photo mode, where no button needs them. */
+const PHOTO_KEYS = new Set(['Enter', 'Space']);
 
 const enum Pad {
   A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, View = 8, Menu = 9, LStick = 10, RStick = 11,
@@ -76,9 +90,14 @@ function shapeAxis(v: number): number {
 export class GameInput implements Input {
   readonly controls: Controls = { pitch: 0, roll: 0, yaw: 0, throttle: START_THROTTLE, brake: 0 };
   readonly actions: Actions = { cycleCamera: false, togglePause: false, reset: false };
-  readonly look: LookInput = { dragX: 0, dragY: 0, dragging: false, stickX: 0, stickY: 0, zoom: 0, recenter: false };
+  readonly look: LookInput = {
+    dragX: 0, dragY: 0, dragging: false, stickX: 0, stickY: 0, zoom: 0, recenter: false,
+    moveForward: 0, moveRight: 0, moveUp: 0, fast: false,
+  };
   /** One-shot UI presses outside the shared contract (true for one frame). */
-  readonly ui = { toggleMap: false };
+  readonly ui = { toggleMap: false, togglePhoto: false, savePicture: false };
+  /** Photo mode is on (set by the game loop): keys fly the free camera, the aircraft's controls hold. */
+  photo = false;
 
   /** Pitch trim, −1..1 of stick travel (+ = nose up). Added to pitch. */
   get trim(): number {
@@ -93,6 +112,7 @@ export class GameInput implements Input {
   private held = new Set<string>();
   private pressed = new Set<string>();
   private queued = new Set<ActionName>();
+  private photoQueued = false;
   private padPrev: boolean[] = [];
   private padName: string | null = null;
   private keyPitch = 0;
@@ -108,7 +128,7 @@ export class GameInput implements Input {
   constructor(view: HTMLElement) {
     window.addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone (Cmd+R etc.)
-      if (GAME_KEYS.has(e.code)) e.preventDefault();
+      if (GAME_KEYS.has(e.code) || (this.photo && PHOTO_KEYS.has(e.code))) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.held.add(e.code);
     });
@@ -150,6 +170,11 @@ export class GameInput implements Input {
     this.queued.add(action);
   }
 
+  /** Go into (or out of) photo mode from the UI. Delivered on the next update. */
+  togglePhoto(): void {
+    this.photoQueued = true;
+  }
+
   update(dt: number): void {
     const key = (...codes: string[]) => (codes.some((c) => this.held.has(c)) ? 1 : 0);
     const tap = (...codes: string[]) => codes.some((c) => this.pressed.has(c));
@@ -170,6 +195,12 @@ export class GameInput implements Input {
     let padYaw = 0;
 
     let toggleMap = tap('KeyM');
+    let togglePhoto = tap('KeyH') || this.photoQueued;
+    let savePicture = tap('Enter', 'Space');
+    let moveForward = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown');
+    let moveRight = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
+    let moveUp = key('KeyE', 'KeyR') - key('KeyQ', 'KeyF');
+    let fast = key('ShiftLeft', 'ShiftRight') > 0;
     const act = {
       cycleCamera: tap('KeyC'),
       togglePause: tap('Escape', 'KeyP'),
@@ -199,9 +230,33 @@ export class GameInput implements Input {
       toggleMap ||= edge(Pad.X);
       act.togglePause ||= edge(Pad.Menu);
       act.reset ||= edge(Pad.View);
+      togglePhoto ||= edge(Pad.LStick);
+      savePicture ||= edge(Pad.A);
+      moveForward -= ax(1);
+      moveRight += ax(0);
+      moveUp += bv(Pad.RT) - bv(Pad.LT);
+      fast ||= b(Pad.RB);
       this.padPrev = pad.buttons.map((x) => x.pressed);
     } else {
       this.padPrev = [];
+    }
+
+    // ---- photo mode: the free camera gets the keys; the aircraft's controls hold still ----
+    const photo = this.photo;
+    this.look.moveForward = photo ? clamp(moveForward, -1, 1) : 0;
+    this.look.moveRight = photo ? clamp(moveRight, -1, 1) : 0;
+    this.look.moveUp = photo ? clamp(moveUp, -1, 1) : 0;
+    this.look.fast = photo && fast;
+    this.ui.togglePhoto = togglePhoto;
+    this.ui.savePicture = photo && savePicture;
+    this.photoQueued = false;
+    if (photo) {
+      act.cycleCamera = act.reset = toggleMap = false;
+      this.queued.delete('cycleCamera');
+      this.queued.delete('reset');
+      throttleDir = trimDir = 0;
+      this.keyPitch = this.keyRoll = this.keyYaw = 0;
+      padPitch = padRoll = padYaw = 0;
     }
 
     // ---- controls ----

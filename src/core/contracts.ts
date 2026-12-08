@@ -79,18 +79,58 @@ export interface AircraftState {
   crashReason: string;
 }
 
+/**
+ * Something that happened during a physics step, with the values at that moment, for the HUD,
+ * sound and challenges. Angles in radians, speeds in m/s, positions in world meters.
+ */
+export type AircraftEvent =
+  | {
+      type: 'touchdown';
+      /** m/s, positive = descending. */
+      sinkRate: number;
+      airspeed: number;
+      /** Nose above the horizon, rad. */
+      pitch: number;
+      /** Right wing down positive, rad. */
+      bank: number;
+      x: number;
+      z: number;
+      onWater: boolean;
+    }
+  | { type: 'liftoff'; airspeed: number; x: number; z: number }
+  | { type: 'crash'; reason: string; airspeed: number; verticalSpeed: number; x: number; z: number };
+
 export interface Aircraft {
   readonly state: AircraftState;
   /** Smoothed render transform. Cameras follow this, never state.position. */
   readonly object3d: Object3D;
   /** Pilot eye position in aircraft space (for the cockpit camera). */
   readonly eyeOffset: Vector3;
+  /**
+   * Events from this frame's physics steps, oldest first. The frame loop calls clearEvents() before
+   * physics; anyone may read them after physics (render). Don't keep references across frames.
+   */
+  readonly events: readonly AircraftEvent[];
+  clearEvents(): void;
   /** Advance physics by a fixed step. */
-  step(dt: number, controls: Controls, world: World): void;
+  step(dt: number, controls: Controls, world: World, weather: Weather): void;
   /** Blend render transform between previous and current physics state (alpha 0..1). */
   interpolate(alpha: number): void;
-  /** Put the aircraft back at the start (airborne over Mansfield Dam). */
+  /** Put the aircraft back at the start (airborne over Lake Travis, north of Mansfield Dam). */
   reset(world: World): void;
+}
+
+/** Air movement. Built with the world (ridge lift and thermals read the terrain). */
+export interface Weather {
+  /**
+   * Wind at a point: the velocity of the air, m/s, world frame (the direction it moves toward,
+   * +y = rising air). Writes into `out` and returns it.
+   */
+  windAt(x: number, y: number, z: number, out: Vector3): Vector3;
+  /** The steady wind for the HUD and the pause screen: compass direction it blows FROM (rad), m/s. */
+  readonly surfaceWind: { from: number; speed: number };
+  /** Advance gusts and thermals by one physics step. Called before the aircraft's step. */
+  step(dt: number): void;
 }
 
 export interface CameraRig {
@@ -109,6 +149,7 @@ export interface Hud {
 export interface GameContext {
   scene: Scene;
   world: World;
+  weather: Weather;
   aircraft: Aircraft;
   input: Input;
   cameraRig: CameraRig;

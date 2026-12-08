@@ -8,9 +8,16 @@ npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build
 ```
 
-## Controls (placeholder until the input module lands)
-Arrows / WASD: pitch and roll (Up = nose down) · Q / E: rudder · Shift / Ctrl: throttle ·
-C: camera · P / Esc: pause · R: reset
+## Controls
+| | Keyboard | Gamepad |
+|---|---|---|
+| Pitch | W/S or ↑/↓ (↑ = nose down; can be inverted on the pause screen) | Left stick |
+| Roll | A/D or ←/→ | Left stick |
+| Rudder (and water rudders on the lake) | Q/E | LT/RT |
+| Throttle | R more, F less (or +/−) | RB more, LB less |
+| Pitch trim | T nose down, G nose up | D-pad ↑ nose down, ↓ nose up |
+| Camera | C: chase → cockpit → orbit; drag to look, wheel to zoom | Y; right stick to look, click to recentre |
+| Pause · Reset | Esc or P · Backspace | Menu · View |
 
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.

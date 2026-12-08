@@ -3,9 +3,9 @@ import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { PlaceholderWorld } from './world/placeholderWorld';
 import { FloatUltralight } from './aircraft/floatUltralight';
-import { PlaceholderInput } from './input/placeholderInput';
-import { PlaceholderCamera } from './camera/placeholderCamera';
-import { PlaceholderHud } from './hud/placeholderHud';
+import { GameInput } from './input/gameInput';
+import { FlightCameras } from './camera/flightCameras';
+import { GameHud } from './hud/gameHud';
 import './style.css';
 
 const app = document.getElementById('app')!;
@@ -22,13 +22,14 @@ const world = new PlaceholderWorld(scene);
 const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
+const input = new GameInput(renderer.domElement);
 const ctx: GameContext = {
   scene,
   world,
   aircraft,
-  input: new PlaceholderInput(),
-  cameraRig: new PlaceholderCamera(),
-  hud: new PlaceholderHud(hudRoot),
+  input,
+  cameraRig: new FlightCameras(input.look, world),
+  hud: new GameHud(hudRoot, input),
 };
 
 function resize() {
@@ -40,7 +41,8 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-let paused = false;
+// Start paused: the HUD shows the start screen until the player starts flying.
+let paused = true;
 let fps = 60;
 
 startLoop({

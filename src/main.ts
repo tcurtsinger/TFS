@@ -8,6 +8,7 @@ import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
 import { FlightAudio } from './audio/flightAudio';
 import { Spray } from './effects/spray';
+import { AircraftShadow } from './effects/shadow';
 import { ThermalClouds } from './effects/clouds';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
@@ -33,6 +34,9 @@ const world = await LakeTravisWorld.load(scene, renderer, { preloadAt: START, on
 });
 const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
+// Its shadow on the water and ground, cast along the sun (judging the last few feet of a landing).
+const shadow = new AircraftShadow(world.sunDirection);
+scene.add(shadow.object);
 
 const input = new GameInput(renderer.domElement);
 // Wind, gusts and thermals follow the pause-screen settings.
@@ -117,6 +121,7 @@ startLoop({
   render(alpha, dt) {
     const frozen = paused || photo;
     ctx.aircraft.interpolate(frozen ? 1 : alpha);
+    shadow.update(ctx.aircraft.object3d, ctx.world);
     activities.update(dt, frozen);
     ctx.cameraRig.update(dt, ctx.aircraft, frozen);
     ctx.world.update(dt, ctx.cameraRig.camera);

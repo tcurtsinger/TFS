@@ -5,13 +5,14 @@
  *
  * roads.bin: "TFSR", u16 version, u16 0, f32 origin x, f32 origin z, u32 roads; then each road:
  *   u8 class, u8 flags, u8 lanes, u8 width (0.1 m steps), u16 points,
+ *   a bridge's name (u8 length, UTF-8; empty if it has none),
  *   then the points as zigzag varints in 0.1 m steps: the first from the origin, the rest from the
  *   point before.
  *
  * No three.js in here: the bake runs this file in Node.
  */
 
-export const ROADS_VERSION = 1;
+export const ROADS_VERSION = 2;
 /** Coordinate and width step, m. */
 export const STEP = 0.1;
 
@@ -50,6 +51,8 @@ export interface Road {
   width: number;
   /** The centreline in world metres, x, z pairs. */
   points: Float32Array;
+  /** A bridge's road, as signed ("RM 620", "Highlands Boulevard"), or empty. Only bridges keep one. */
+  name?: string;
 }
 
 /** OSM `highway` values we keep, by class (driveways and the like are filtered by `service`). */
@@ -162,6 +165,10 @@ export function encodeRoads(roads: readonly Road[], originX: number, originZ: nu
     const n = r.points.length / 2;
     if (n < 2 || n > 0xffff) throw new Error(`road with ${n} points`);
     out.push(r.cls, r.flags, Math.min(255, r.lanes), Math.min(255, Math.round(r.width / STEP)), n & 0xff, n >> 8);
+    if (r.flags & RoadFlag.Bridge) {
+      const name = new TextEncoder().encode(r.name ?? '').slice(0, 255);
+      out.push(name.length, ...name);
+    }
     let px = 0, pz = 0;
     for (let k = 0; k < n; k++) {
       const x = Math.round((r.points[2 * k] - originX) / STEP), z = Math.round((r.points[2 * k + 1] - originZ) / STEP);
@@ -196,6 +203,11 @@ export function decodeRoads(bytes: Uint8Array): Road[] {
     const cls = bytes[at] as RoadClass, flags = bytes[at + 1], lanes = bytes[at + 2], width = bytes[at + 3] * STEP;
     const n = bytes[at + 4] | (bytes[at + 5] << 8);
     at += 6;
+    let name: string | undefined;
+    if (flags & RoadFlag.Bridge) {
+      if (bytes[at]) name = new TextDecoder().decode(bytes.subarray(at + 1, at + 1 + bytes[at]));
+      at += 1 + bytes[at];
+    }
     const points = new Float32Array(n * 2);
     let x = 0, z = 0;
     for (let k = 0; k < n; k++) {
@@ -204,7 +216,7 @@ export function decodeRoads(bytes: Uint8Array): Road[] {
       points[2 * k] = ox + x * STEP;
       points[2 * k + 1] = oz + z * STEP;
     }
-    roads.push({ cls, flags, lanes, width, points });
+    roads.push(name === undefined ? { cls, flags, lanes, width, points } : { cls, flags, lanes, width, points, name });
   }
   return roads;
 }

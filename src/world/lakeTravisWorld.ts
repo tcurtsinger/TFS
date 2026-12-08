@@ -26,7 +26,9 @@ import { MARINA_DOCKS } from './marinaDocks';
 import { Buildings, loadBuildingData, type BuildingData } from './buildings';
 import { RoadNetwork, loadRoads, treesKeepOffRoads } from './roads';
 import { roadUniforms } from './roadShader';
-import type { Road } from './roadData';
+import { RoadFlag, type Road } from './roadData';
+import { Bridges, layoutBridges } from './bridgeLayout';
+import { BridgeMeshes } from './bridges';
 import type { Boats } from './boats';
 import { GRAPHICS, type GraphicsQuality } from '../core/graphics';
 
@@ -63,6 +65,9 @@ export class LakeTravisWorld implements World {
   readonly buildings: Buildings | null;
   /** Roads from OpenStreetMap, painted into the ground (null if they didn't load). */
   readonly roads: RoadNetwork | null;
+  /** Bridge decks on piers where the roads cross water and valleys, solid (null without roads). */
+  readonly bridges: Bridges | null;
+  private readonly bridgeMeshes: BridgeMeshes | null;
   private weather: (Pick<Weather, 'windAt'> & { gustField?(out?: GustField): GustField }) | null = null;
   /** Boats on the lakes, solid (null until they're launched). */
   private boats: Boats | null = null;
@@ -125,8 +130,19 @@ export class LakeTravisWorld implements World {
 
     // How far each point of the detailed area is from the waterline: the wet band and the lapping.
     const shore = shoreUniforms(buildShoreMap(core, meta.lakes));
+    // Bridges: decks where the roads cross water or a valley (culverts are painted as plain road),
+    // with the ground under them shaded.
+    const layout = roadData ? layoutBridges(roadData, terrain) : null;
+    this.bridges = layout ? new Bridges(layout.decks) : null;
+    this.bridgeMeshes = layout ? new BridgeMeshes(layout.decks) : null;
     // Roads from OpenStreetMap, painted into the ground of the detailed area.
-    this.roads = roadData ? new RoadNetwork(roadData, this.detailBounds) : null;
+    this.roads = roadData && layout
+      ? new RoadNetwork(
+        roadData.map((r) => (layout.culverts.has(r) ? { ...r, flags: r.flags & ~RoadFlag.Bridge } : r)),
+        this.detailBounds,
+        layout.decks.map((d) => ({ points: interleave(d.x, d.z), halfWidth: d.halfWidth })),
+      )
+      : null;
     this.ground = terrainMaterial(photos, shore, this.roads ? roadUniforms(this.roads) : undefined);
     const ground = this.ground.material;
     // 1 km chunks at 8, 16, 32, 64, 128, 256 m (the lidar's 8 m cells only near the camera).
@@ -150,7 +166,8 @@ export class LakeTravisWorld implements World {
     // Before the trees: they keep off anything structureAt names, roofs included.
     this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos, level.buildingRadius) : null;
     if (this.buildings) this.root.add(this.buildings.group);
-    this.trees = photos ? new Trees(photos, this.roads ? treesKeepOffRoads(this, this.roads) : this, level.trees) : null;
+    if (this.bridgeMeshes) this.root.add(this.bridgeMeshes.group);
+    this.trees = photos ? new Trees(photos, this.roads ? treesKeepOffRoads(this, this.roads, this.bridges ?? undefined) : this, level.trees) : null;
     if (this.trees) this.root.add(this.trees.group);
     scene.add(this.root);
   }
@@ -179,6 +196,11 @@ export class LakeTravisWorld implements World {
       this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z) ??
       (this.buildings?.group.visible ? this.buildings.nameAt(x, z) : null) ?? this.boats?.nameAt(x, z) ?? null
     );
+  }
+
+  /** The bridge a point in the air is inside (deck, barriers, piers), or null: decks can be flown under. */
+  obstacleAt(x: number, y: number, z: number): string | null {
+    return this.bridges?.obstacleAt(x, y, z) ?? null;
   }
 
   /** Put boats on the lakes (built from this world's water: world/boats.ts), solid from now on. */
@@ -284,4 +306,14 @@ function apron(ring: TerrainGrid): Mesh {
   const mesh = new Mesh(geometry, new MeshLambertMaterial({ color: new Color(0x5d6340) }));
   mesh.name = 'apron';
   return mesh;
+}
+
+/** x and z arrays as one array of x, z pairs. */
+function interleave(x: Float32Array, z: Float32Array): Float32Array {
+  const out = new Float32Array(x.length * 2);
+  for (let i = 0; i < x.length; i++) {
+    out[2 * i] = x[i];
+    out[2 * i + 1] = z[i];
+  }
+  return out;
 }

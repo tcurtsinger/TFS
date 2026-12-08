@@ -63,9 +63,14 @@ describe('road classes and widths (roadData)', () => {
     const roads = [
       road([-15360.04, -12288, -15000, -12000, 5120, 6144]),
       road([0, 0, 0.25, 3000.7], { cls: RoadClass.Primary, flags: RoadFlag.Oneway | RoadFlag.Unchecked, lanes: 5, width: 22.8 }),
+      // Bridges keep their road's name, for crash messages.
+      road([10, 10, 50, 10], { flags: RoadFlag.Bridge, name: 'RM 620' }),
+      road([10, 20, 50, 20], { flags: RoadFlag.Bridge }),
     ];
     const back = decodeRoads(encodeRoads(roads, -15360, -12288));
-    expect(back).toHaveLength(2);
+    expect(back).toHaveLength(4);
+    expect(back[2].name).toBe('RM 620');
+    expect(back[3].name).toBeUndefined();
     back.forEach((r, n) => {
       expect(r).toMatchObject({ cls: roads[n].cls, flags: roads[n].flags, lanes: roads[n].lanes });
       expect(r.width).toBeCloseTo(roads[n].width, 1);

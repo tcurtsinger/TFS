@@ -144,7 +144,7 @@ About 1,700 km of roads from OpenStreetMap are painted onto the ground of the de
   - The asphalt keeps the photo's light and shade (tree shadows, cars).
   - On the painted ground setting the roads show too.
 - **Left out:**
-  - Bridges and tunnels (decks come later).
+  - Bridges (drawn as decks: see Bridges below) and tunnels.
   - Unpaved streets imported from the US Census map that nobody has checked. Those were found 3-9 m off their real place, and the photo shows them anyway.
 - **Trees:** no tree stands on a painted road or within 1 m of its edge.
 - **Switch:** the pause screen's **Roads** switch turns the paint off.
@@ -153,6 +153,18 @@ About 1,700 km of roads from OpenStreetMap are painted onto the ground of the de
 npm run bake:roads   # roads from Overpass (cached in tools/.cache/osm), surfaces from the state photos (cached in tools/.cache/stratmap-roads)
 ```
 `public/roads` (~270 KB).
+
+## Bridges
+Where a road crosses water or a valley, it goes over a concrete deck on piers (`src/world/bridgeLayout.ts`, `src/world/bridges.ts`). They're laid out at load from the baked roads and the terrain, so new elevation needs no rebake.
+- **Which:** OSM's bridges. Where the ground dips less than 1.5 m under one, it's a culvert and the road is painted over it. The low-water crossing under RR 620 is left to the photo.
+- **Decks:** each end meets the ground at the bridge's end, with a smooth rise between that matches the approach grades and clears water by 2 m.
+  - About 1 m deep under short bridges, 2.6 m under long ones.
+  - Barriers on both sides, and the road's own lane lines on top.
+  - The ground under a deck is shaded, which also hides the photo's own picture of the deck.
+- **Piers:** under decks more than 4 m up, at equal spans. RR 620's are every ~64 m, from its deck joints on the 2019 state photos. Abutments close each end.
+- **Solid:** the deck, barriers and piers stop the aircraft ("The left wingtip hit the RM 620 bridge"). There's room to fly or taxi under them.
+- **Trees:** none under (or just beside) a deck less than 12 m up.
+- 21 decks, about 11,000 triangles in two draw calls.
 
 ## Boats
 About 56 boats are on the lakes (`src/world/boats.ts`).

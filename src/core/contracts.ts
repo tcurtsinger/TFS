@@ -77,6 +77,13 @@ export interface AircraftState {
   crashed: boolean;
   /** Why it crashed, for the HUD ('' when not crashed). */
   crashReason: string;
+  /**
+   * 0..1 how hard the airframe is shaking: buffet as the wing nears the stall, and chop from the
+   * floats on the water at speed. Cameras and sound can use it.
+   */
+  buffet: number;
+  /** Load factor felt by the pilot (1 = level flight, 0 = weightless), lightly smoothed. */
+  gLoad: number;
 }
 
 /**

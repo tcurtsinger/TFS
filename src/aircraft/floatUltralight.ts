@@ -88,6 +88,8 @@ export class FloatUltralight implements Aircraft {
     onGround: false,
     crashed: false,
     crashReason: '',
+    buffet: 0,
+    gLoad: 1,
   };
   readonly eyeOffset = new Vector3(U.eye.x, U.eye.y, U.eye.z);
   /** Body-frame angular velocity, rad/s (three.js axes). */
@@ -150,6 +152,10 @@ export class FloatUltralight implements Aircraft {
     s.fuel = 1;
     s.crashed = false;
     s.crashReason = '';
+    s.buffet = 0;
+    s.gLoad = 1;
+    // Contact is worked out on the next step; until then nothing touches.
+    s.onGround = false;
     for (const c of this.contacts) c.wet = false;
     this.airborne = true;
     this.sinceContact = 0;
@@ -171,6 +177,10 @@ export class FloatUltralight implements Aircraft {
     this.omega.set(0, 0, 0);
     s.crashed = false;
     s.crashReason = '';
+    s.buffet = 0;
+    s.gLoad = 1;
+    // Contact is worked out on the next step; until then nothing touches.
+    s.onGround = false;
     for (const c of this.contacts) c.wet = false;
     this.airborne = airborneAltitude !== undefined;
     this.sinceContact = 0;
@@ -297,6 +307,12 @@ export class FloatUltralight implements Aircraft {
     _tmp.y += -N - 40 * this.omega.y;
     _tmp.z += -L - 40 * this.omega.z;
 
+    // What the pilot feels: everything but gravity, along the aircraft's up axis.
+    _tmp2.copy(_force);
+    _tmp2.y += U.mass * GRAVITY;
+    const g = _tmp2.dot(_up.set(0, 1, 0).applyQuaternion(s.quaternion)) / (U.mass * GRAVITY);
+    s.gLoad += (g - s.gLoad) * Math.min(1, dt / 0.05);
+
     // --- Integrate (semi-implicit Euler) -----------------------------------------------------
     s.velocity.addScaledVector(_force, dt / U.mass);
     s.position.addScaledVector(s.velocity, dt);
@@ -319,6 +335,11 @@ export class FloatUltralight implements Aircraft {
     s.aoa = alpha;
     s.sideslip = beta;
     this.updateDerived(world, alpha);
+    // Buffet: builds from a few degrees before the stall; chop on the water grows with speed.
+    const nearStall = clamp((alpha - (U.aero.alphaStall - 0.06)) / 0.12, 0, 1);
+    const stallBuffet = s.onGround ? 0 : nearStall * nearStall * (3 - 2 * nearStall) * Math.min(1, V / 12);
+    const chop = s.onGround ? 0.3 * clamp(Math.hypot(s.velocity.x, s.velocity.z) / 14, 0, 1) : 0;
+    s.buffet = Math.max(stallBuffet, chop);
   }
 
   interpolate(alpha: number): void {
@@ -504,6 +525,8 @@ export class FloatUltralight implements Aircraft {
     s.velocity.set(0, 0, 0);
     this.omega.set(0, 0, 0);
     s.rpm = 0;
+    s.buffet = 0;
+    s.gLoad = 1;
     this.wind.set(0, 0, 0);
     // Readouts show the wreck at rest; the crash event keeps the impact values.
     this.updateDerived(world, 0);

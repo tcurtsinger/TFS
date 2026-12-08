@@ -326,3 +326,38 @@ describe('FloatUltralight in uneven lift', () => {
   });
 });
 
+describe('FloatUltralight feel signals', () => {
+  it('feels about 1 g and no buffet in steady cruise', () => {
+    const { w, a } = setup();
+    fly(a, w, 30, controls({ throttle: 0.7 }));
+    expect(a.state.gLoad).toBeGreaterThan(0.9);
+    expect(a.state.gLoad).toBeLessThan(1.1);
+    expect(a.state.buffet).toBeLessThan(0.05);
+  });
+
+  it('pulls more than 1.2 g in a pull-up', () => {
+    const { w, a } = setup();
+    let peak = 0;
+    fly(a, w, 1.5, controls({ throttle: 0.7, pitch: 1 }), () => (peak = Math.max(peak, a.state.gLoad)));
+    expect(peak).toBeGreaterThan(1.2);
+  });
+
+  it('buffets approaching the stall', () => {
+    const { w, a } = setup();
+    a.state.position.y = 1_000;
+    let peak = 0;
+    fly(a, w, 10, controls({ throttle: 0, pitch: 1 }), () => (peak = Math.max(peak, a.state.buffet)));
+    expect(peak).toBeGreaterThan(0.5);
+  });
+
+  it('chops on the water at speed, not at rest', () => {
+    const { w, a } = setup();
+    a.placeAt(w, 0, 0, 0);
+    fly(a, w, 2, controls({ throttle: 0 }));
+    expect(a.state.buffet).toBeLessThan(0.1);
+    fly(a, w, 5, controls({ throttle: 1, pitch: 0.1 }));
+    expect(a.state.onGround).toBe(true);
+    expect(a.state.buffet).toBeGreaterThan(0.15);
+  });
+});
+

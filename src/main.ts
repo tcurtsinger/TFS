@@ -7,6 +7,7 @@ import { FloatUltralight } from './aircraft/floatUltralight';
 import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
 import { FlightAudio } from './audio/flightAudio';
+import { Spray } from './effects/spray';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -58,6 +59,8 @@ resize();
 loadingDone();
 
 const audio = new FlightAudio();
+const spray = new Spray();
+scene.add(spray.object);
 if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
@@ -70,7 +73,10 @@ startLoop({
     ctx.input.update(dt);
     const a = ctx.input.actions;
     if (a.togglePause) paused = !paused;
-    if (a.reset) ctx.aircraft.reset(ctx.world);
+    if (a.reset) {
+      ctx.aircraft.reset(ctx.world);
+      spray.clear();
+    }
     if (a.cycleCamera) ctx.cameraRig.cycle();
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
   },
@@ -84,6 +90,7 @@ startLoop({
     ctx.cameraRig.update(dt, ctx.aircraft);
     ctx.world.update(dt, ctx.cameraRig.camera);
     audio.update(ctx.aircraft, paused, dt);
+    spray.update(dt, ctx.aircraft, ctx.world, paused);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
     renderer.render(ctx.scene, ctx.cameraRig.camera);
   },

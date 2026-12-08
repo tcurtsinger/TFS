@@ -158,6 +158,8 @@ export class Wake {
     }
     const g = this.geometry;
     g.setDrawRange(0, this.n);
+    // Nothing on the water: nothing to send (an empty update range would re-send the whole buffer).
+    if (this.n === 0) return;
     for (const name of ['position', 'uv', 'alpha', 'kind']) {
       const at = g.getAttribute(name) as BufferAttribute;
       at.clearUpdateRanges();

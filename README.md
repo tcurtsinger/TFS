@@ -34,7 +34,7 @@ Best times and scores stay in the browser.
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.
 - `src/world`, `src/aircraft`, `src/input`, `src/camera`, `src/hud`, `src/activities` — one module each, wired in `src/main.ts`.
-- `tools/` — offline scripts (terrain bake). `public/` — baked assets served as-is.
+- `tools/` — offline scripts (terrain and photo bakes). `public/` — baked assets served as-is.
 
 World units are meters, seconds, radians; +x east, +y up (meters MSL), −z north, origin at Mansfield Dam.
 
@@ -57,7 +57,23 @@ npm run bake:terrain -- --preview map.png   # also write a shaded map of the res
   the bake clears that slope away and `heightAt` includes the dam's top. Lake Travis meets its lake
   side; Lake Austin starts at its foot.
 
+## Aerial photos
+The ground shows USGS aerial photos, baked into `public/imagery/` (committed). Rebake after the
+terrain bake, since the photo areas are its grids and the dry lake bed comes from it:
+
+```sh
+npm run bake:imagery   # photo tiles are cached in tools/.cache/usgs
+```
+
+- Detailed area: 1 km tiles at 4 m per pixel, streamed in within ~3.5 km of the camera, plus an
+  8 m overview of the whole area. Surroundings: one 32 m image.
+- The photos show Lake Travis about 7 m higher than our 644 ft. Where they show water over ground
+  that is dry at 644 ft, the bed is painted in the color of the real exposed bank
+  (`tools/bake-imagery/bed.mjs`).
+- The pause screen's **Ground** switch shows the painted colors instead. If the photos can't load,
+  the ground is painted.
+
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
-Mansfield Dam's line: traced from USGS The National Map orthoimagery (public domain).
+Aerial photos and Mansfield Dam's line: USDA, USGS The National Map: Orthoimagery (public domain).
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.

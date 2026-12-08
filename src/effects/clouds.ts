@@ -225,6 +225,8 @@ export class ThermalClouds {
       b[k] = this.pb[i];
     }
     this.geometry.instanceCount = n;
+    // A clear sky: nothing to send (an empty update range would re-send the whole buffer).
+    if (n === 0) return;
     for (const attr of [this.center, this.size, this.alpha, this.base]) {
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, n * attr.itemSize);

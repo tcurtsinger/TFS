@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DataArrayTexture, DataTexture } from 'three';
 import { wantedTiles, type GroundPhotos, type ImageryMeta } from './photos';
 import { photoUniforms } from './photoShader';
+import { GRAPHICS } from '../core/graphics';
 import type { TerrainMeta } from './terrainData';
 
 type Fs = { readFileSync(path: URL, enc?: string): Uint8Array | string; existsSync(path: URL): boolean };
@@ -123,17 +124,21 @@ describe('photo tile streaming', () => {
     expect(wantedTiles(origin, grid, null, at, 1000, 3).length).toBe(3);
   });
 
-  it('fits a 1 km range of 512 m squares in the sharp layer\'s 24 slots', () => {
-    let most = 0;
-    for (let x = 1024; x < 1536; x += 37) for (let z = 1024; z < 1536; z += 41) most = Math.max(most, wantedTiles(origin, grid, null, { x, z }, 1000, 999).length);
-    expect(most).toBeLessThanOrEqual(24);
+  it('fits each graphics level\'s range of 512 m squares in its slots, wherever the camera is', () => {
+    for (const { sharp } of [GRAPHICS.high, GRAPHICS.low]) {
+      let most = 0;
+      for (let x = 1024; x < 1536; x += 37) for (let z = 1024; z < 1536; z += 41) most = Math.max(most, wantedTiles(origin, grid, null, { x, z }, sharp.radius, 999).length);
+      expect(most).toBeLessThanOrEqual(sharp.slots);
+    }
+    // Low's 9 are all it can want: the square under the camera and its eight neighbours.
+    expect(wantedTiles(origin, grid, null, { x: 1280, z: 1280 }, GRAPHICS.low.sharp.radius, 999)).toHaveLength(9);
   });
 });
 
 describe('the sharp layer on and off', () => {
   it('points the shader at the sharp squares while they stream, and at an empty stand-in when off', () => {
     const layer = { array: new DataArrayTexture(), index: new DataTexture() };
-    // GroundPhotos as photoUniforms reads it; `sharp` goes null when setSharp(false) drops the layer.
+    // GroundPhotos as photoUniforms reads it; `sharp` goes null when setSharp(null) drops the layer.
     const photos = {
       meta: {
         core: { minX: 0, minZ: 0, maxX: 10240, maxZ: 9216, tiles: { size: 1024, nx: 10, nz: 9 } },

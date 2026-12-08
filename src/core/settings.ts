@@ -31,6 +31,8 @@ export interface Settings {
   trees: boolean;
   /** Houses and buildings from OpenStreetMap (off is lighter on old graphics cards). */
   buildings: boolean;
+  /** Roads from OpenStreetMap painted on the ground (off leaves the photo's own roads). */
+  roads: boolean;
   /** How big the flight display is drawn: small for big monitors, large for small laptops. */
   hudSize: 'small' | 'normal' | 'large';
   /** The aircraft's colours: sail trim, floats and the pilot's jacket (aircraft/colorSchemes.ts). */
@@ -56,6 +58,7 @@ const DEFAULTS: Settings = {
   ground: 'photos',
   trees: true,
   buildings: true,
+  roads: true,
   hudSize: 'normal',
   colors: 'classic',
 };
@@ -92,6 +95,7 @@ function sanitize(s: Settings): Settings {
     ground: s.ground === 'painted' ? 'painted' : 'photos',
     trees: s.trees !== false,
     buildings: s.buildings !== false,
+    roads: s.roads !== false,
     hudSize: s.hudSize === 'small' || s.hudSize === 'large' ? s.hudSize : 'normal',
     colors: isColorScheme(s.colors) ? s.colors : 'classic',
   };

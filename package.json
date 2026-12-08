@@ -14,7 +14,8 @@
     "bake:naip": "node tools/bake-imagery/bake-naip.mjs",
     "fetch:imagery": "node tools/fetch-imagery.mjs",
     "bake:buildings": "node tools/bake-buildings/bake.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bake:roads": "node tools/bake-roads/bake.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -24,6 +24,9 @@ import { MANSFIELD_DAM } from './damGeometry';
 import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
 import { Buildings, loadBuildingData, type BuildingData } from './buildings';
+import { RoadNetwork, loadRoads, treesKeepOffRoads } from './roads';
+import { roadUniforms } from './roadShader';
+import type { Road } from './roadData';
 import type { Boats } from './boats';
 import { GRAPHICS, type GraphicsQuality } from '../core/graphics';
 
@@ -58,6 +61,8 @@ export class LakeTravisWorld implements World {
   readonly docks: Docks;
   /** Houses and buildings from OpenStreetMap, solid while shown (null if they didn't load). */
   readonly buildings: Buildings | null;
+  /** Roads from OpenStreetMap, painted into the ground (null if they didn't load). */
+  readonly roads: RoadNetwork | null;
   private weather: (Pick<Weather, 'windAt'> & { gustField?(out?: GustField): GustField }) | null = null;
   /** Boats on the lakes, solid (null until they're launched). */
   private boats: Boats | null = null;
@@ -74,7 +79,7 @@ export class LakeTravisWorld implements World {
     let terrainDone = 0, photosDone = 0;
     const show = () => report(0.5 * terrainDone + 0.35 * photosDone, terrainDone ? 'Loading aerial photos…' : 'Loading the lake…');
     report(0, 'Loading the lake…');
-    const [terrain, photos, buildings] = await Promise.all([
+    const [terrain, photos, buildings, roads] = await Promise.all([
       loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
       // The sharp photos when downloaded (npm run fetch:imagery), else the committed ones.
       GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show()), level.sharp).catch((err: unknown) => {
@@ -86,13 +91,18 @@ export class LakeTravisWorld implements World {
         console.warn('Buildings unavailable:', err);
         return null;
       }),
+      // ~270 KB of road centrelines.
+      loadRoads(`${base}roads/`).catch((err: unknown) => {
+        console.warn('Roads unavailable:', err);
+        return null;
+      }),
     ]);
     if (photos && options.preloadAt) {
       const at = new Vector3(options.preloadAt.x, 0, options.preloadAt.z);
       await photos.preload(at, (f) => report(0.85 + 0.15 * f, 'Loading aerial photos…'));
     }
     report(1, 'Ready');
-    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings, options.graphics ?? 'high');
+    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings, roads, options.graphics ?? 'high');
   }
 
   private constructor(
@@ -101,6 +111,7 @@ export class LakeTravisWorld implements World {
     private readonly terrain: Terrain,
     private readonly photos: GroundPhotos | null,
     buildingData: BuildingData | null,
+    roadData: readonly Road[] | null,
     graphics: GraphicsQuality,
   ) {
     const level = GRAPHICS[graphics];
@@ -114,7 +125,9 @@ export class LakeTravisWorld implements World {
 
     // How far each point of the detailed area is from the waterline: the wet band and the lapping.
     const shore = shoreUniforms(buildShoreMap(core, meta.lakes));
-    this.ground = terrainMaterial(photos, shore);
+    // Roads from OpenStreetMap, painted into the ground of the detailed area.
+    this.roads = roadData ? new RoadNetwork(roadData, this.detailBounds) : null;
+    this.ground = terrainMaterial(photos, shore, this.roads ? roadUniforms(this.roads) : undefined);
     const ground = this.ground.material;
     // 1 km chunks at 8, 16, 32, 64, 128, 256 m (the lidar's 8 m cells only near the camera).
     this.coreChunks = new TerrainChunks(core, meta.lakes, ground, {
@@ -137,7 +150,7 @@ export class LakeTravisWorld implements World {
     // Before the trees: they keep off anything structureAt names, roofs included.
     this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos, level.buildingRadius) : null;
     if (this.buildings) this.root.add(this.buildings.group);
-    this.trees = photos ? new Trees(photos, this, level.trees) : null;
+    this.trees = photos ? new Trees(photos, this.roads ? treesKeepOffRoads(this, this.roads) : this, level.trees) : null;
     if (this.trees) this.root.add(this.trees.group);
     scene.add(this.root);
   }
@@ -214,6 +227,11 @@ export class LakeTravisWorld implements World {
   /** Show or hide the houses and buildings (hidden ones aren't solid either). */
   setBuildings(on: boolean): void {
     if (this.buildings) this.buildings.group.visible = on;
+  }
+
+  /** Paint the roads on the ground or not (trees keep off them either way: the photo shows them). */
+  setRoads(on: boolean): void {
+    this.ground.setRoads(on);
   }
 
   /** Whether the aerial photos loaded, and the credit line to show for them. */

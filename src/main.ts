@@ -73,6 +73,7 @@ onSettingsChange((s) => boats.setWind(s.windFromDeg, s.windSpeedKt));
 world.setGroundLook(settings.ground);
 world.setTrees(settings.trees);
 world.setBuildings(settings.buildings);
+world.setRoads(settings.roads);
 // Watches the frame rate in flight while auto is on high.
 const frameWatch = new FrameWatch();
 function setGraphics(level: GraphicsQuality): void {
@@ -88,6 +89,7 @@ onSettingsChange((s) => {
   world.setGroundLook(s.ground);
   world.setTrees(s.trees);
   world.setBuildings(s.buildings);
+  world.setRoads(s.roads);
 });
 
 const cameras = new FlightCameras(input.look, world);

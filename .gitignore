@@ -3,3 +3,5 @@ dist/
 .DS_Store
 *.log
 tools/.cache/
+# Sharp aerial photos: downloaded by `npm run fetch:imagery` (a release asset, too big for git).
+public/imagery-hd/

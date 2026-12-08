@@ -20,11 +20,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import jpeg from 'jpeg-js';
 import { photoSampler } from './tiles.mjs';
 import { GRIDS } from './grids.mjs';
 import { readTerrain } from './terrain.mjs';
-import { paintBed } from './bed.mjs';
+import { crop, progress, render as renderPhoto, shrink, writeJpeg } from './image.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'public/imagery');
@@ -91,66 +90,14 @@ async function main() {
   console.log('wrote public/imagery/imagery.json');
 }
 
-/** Sample the photo at every pixel center of a w x h image at `m` meters per pixel; paint the bed. */
+/** The photo over a rect with the dry bed painted (the photos' lake stands LAKE_IN_PHOTO over ours). */
 function render(rect, m, w, h, sample, grid, lake) {
-  const img = new Uint8Array(w * h * 3);
-  const rgb = [0, 0, 0];
-  let painted = 0, missing = 0;
-  for (let py = 0; py < h; py++) {
-    const z = rect.minZ + (py + 0.5) * m;
-    for (let px = 0; px < w; px++) {
-      const x = rect.minX + (px + 0.5) * m;
-      if (!sample(x, z, rgb)) {
-        missing++;
-        rgb[0] = 93; rgb[1] = 99; rgb[2] = 64; // the apron's color, where the service has no photo
-      }
-      if (paintBed(x, z, rgb, grid, lake)) painted++;
-      const k = (py * w + px) * 3;
-      img[k] = rgb[0]; img[k + 1] = rgb[1]; img[k + 2] = rgb[2];
-    }
-  }
-  console.log(`  painted the dry bed on ${((painted / (w * h)) * 100).toFixed(1)}% of pixels${missing ? `, ${missing} px without photo` : ''}`);
+  const { img, painted, missing } = renderPhoto(rect, m, w, h, sample, grid, lake);
+  console.log(`  painted the dry bed on ${(painted * 100).toFixed(1)}% of pixels${missing ? `, ${missing} px without photo` : ''}`);
   return img;
-}
-
-function crop(img, w, x0, y0, cw, ch) {
-  const out = new Uint8Array(cw * ch * 3);
-  for (let y = 0; y < ch; y++) out.set(img.subarray(((y0 + y) * w + x0) * 3, ((y0 + y) * w + x0 + cw) * 3), y * cw * 3);
-  return out;
-}
-
-/** Box-filter shrink by an integer factor. */
-function shrink(img, w, h, f) {
-  const ow = w / f, oh = h / f, out = new Uint8Array(ow * oh * 3);
-  for (let y = 0; y < oh; y++) {
-    for (let x = 0; x < ow; x++) {
-      for (let c = 0; c < 3; c++) {
-        let s = 0;
-        for (let dy = 0; dy < f; dy++) for (let dx = 0; dx < f; dx++) s += img[((y * f + dy) * w + x * f + dx) * 3 + c];
-        out[(y * ow + x) * 3 + c] = Math.round(s / (f * f));
-      }
-    }
-  }
-  return out;
 }
 
 /** Encode RGB as JPEG into public/imagery; returns the byte count. */
 function write(name, rgb, w, h) {
-  const rgba = Buffer.alloc(w * h * 4);
-  for (let k = 0, p = 0; k < rgb.length; k += 3, p += 4) {
-    rgba[p] = rgb[k]; rgba[p + 1] = rgb[k + 1]; rgba[p + 2] = rgb[k + 2]; rgba[p + 3] = 255;
-  }
-  const { data } = jpeg.encode({ data: rgba, width: w, height: h }, QUALITY);
-  fs.writeFileSync(path.join(OUT, name), data);
-  return data.length;
-}
-
-function progress(label) {
-  let last = 0;
-  return (done, total) => {
-    if (done === total || done - last >= 100) {
-      last = done;
-      console.log(`  ${label}: ${done}/${total}`);
-    }
-  };
+  return writeJpeg(path.join(OUT, name), rgb, w, h, QUALITY);
 }

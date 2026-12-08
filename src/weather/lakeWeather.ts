@@ -35,6 +35,35 @@ const DEG = Math.PI / 180;
 const SUN = new Vector3(Math.sin(200 * DEG) * Math.cos(55 * DEG), Math.sin(55 * DEG), -Math.cos(200 * DEG) * Math.cos(55 * DEG));
 
 const GUST_INTENSITY: Record<Turbulence, number> = { off: 0, light: 0.15, strong: 0.32 };
+/** Gust eddies over water and high over land are this big, m (low over land they are smaller). */
+const GUST_SCALE_OPEN = 160;
+const GUST_SCALE_LOW_LAND = 60;
+
+/**
+ * The wind the lake surface shows (water/waterWind.ts): the mean wind 10 m up, and the gust field
+ * carried along with it, so the water can draw a gust where `windAt` blows one.
+ */
+export interface GustField {
+  /** Unit vector the air moves toward (horizontal). */
+  towardX: number;
+  towardZ: number;
+  /** Mean wind 10 m over the water, m/s. */
+  speed10: number;
+  /** Gust speed over open water per unit of gust noise, m/s (0 with turbulence off). */
+  sigma: number;
+  /** Weather time, s. */
+  time: number;
+}
+
+/**
+ * The along-wind gust noise (about −1.4..1.4) at a point, for a field carried at `mean` m/s with eddies
+ * `scale` m across. `windAt` adds sigma times this along the wind; the water shader ports it exactly.
+ */
+export function gustAlong(x: number, y: number, z: number, towardX: number, towardZ: number, mean: number, time: number, scale: number): number {
+  const ax = (x - towardX * mean * time) / scale;
+  const az = (z - towardZ * mean * time) / scale;
+  return fbm3(ax, y / scale, az + time * 0.05, 1);
+}
 
 const THERMAL = {
   /** Thermals are generated per square cell this big, at most one per cell. */
@@ -142,6 +171,16 @@ export class LakeWeather implements Weather {
     return this.options;
   }
 
+  /** The mean wind and gusts the lake surface shows (see GustField). */
+  gustField(out: GustField = { towardX: 0, towardZ: 0, speed10: 0, sigma: 0, time: 0 }): GustField {
+    out.towardX = this.toward.x;
+    out.towardZ = this.toward.z;
+    out.speed10 = this.speed10;
+    out.sigma = GUST_INTENSITY[this.options.turbulence] * Math.max(this.speed10, 1.5);
+    out.time = this.time;
+    return out;
+  }
+
   /** Seconds of simulated weather time. */
   get elapsed(): number {
     return this.time;
@@ -169,12 +208,12 @@ export class LakeWeather implements Weather {
     if (intensity > 0) {
       const low = water === null && agl < 100 ? 1 + 0.8 * (1 - agl / 100) : 1;
       const sigma = intensity * Math.max(mean, 1.5) * low;
-      const scale = water === null && agl < 100 ? 60 : 160;
+      const scale = water === null && agl < 100 ? GUST_SCALE_LOW_LAND : GUST_SCALE_OPEN;
       const ax = (x - this.toward.x * mean * this.time) / scale;
       const az = (z - this.toward.z * mean * this.time) / scale;
       const ay = y / scale;
       const tt = this.time * 0.05;
-      const along = fbm3(ax, ay, az + tt, 1);
+      const along = gustAlong(x, y, z, this.toward.x, this.toward.z, mean, this.time, scale);
       const across = fbm3(ax + 31.7, ay, az - tt, 2);
       const up = fbm3(ax - 13.3, ay + 7.1, az + tt, 3) * Math.min(1, agl / 30);
       // along-wind, cross-wind (90° right of the flow) and vertical.

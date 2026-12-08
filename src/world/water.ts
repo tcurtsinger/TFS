@@ -1,54 +1,201 @@
 /**
  * Lake surfaces: one flat mesh per lake and grid at that lake's level, covering every cell with a
  * corner in the lake (the shore rises through it). Small waves come from two generated normal maps
- * drifting in different directions; the sky is reflected through an environment map.
+ * drifting downwind; the sky is reflected through an environment map.
+ *
+ * The water shows the wind (waterWind.ts): glassy in a calm, rougher and darker as the wind rises,
+ * darker cat's-paws where the weather's gusts are (the shader runs the weather's own gust noise, so a
+ * patch on the water is a gust in the air above it), glassy water under windward banks and in coves the
+ * wind can't reach, and whitecaps from about 11 kn.
  */
 import {
-  BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh,
-  MeshPhysicalMaterial, RepeatWrapping, RGBAFormat, ShaderChunk, Vector2, type Texture,
+  BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter,
+  Mesh, MeshPhysicalMaterial, RedFormat, RepeatWrapping, RGBAFormat, ShaderChunk, UnsignedByteType, Vector2,
+  Vector4, type Texture,
 } from 'three';
 import { lakeId, type LakeMeta, type TerrainGrid } from './terrainData';
 import type { Rect } from './terrainChunks';
+import type { World } from '../core/contracts';
+import type { GustField } from '../weather/lakeWeather';
+import {
+  FULL_ROUGH_WIND, GLASSY_WIND, WHITECAP_FROM, WHITECAP_FULL, WHITECAP_MAX, buildFetchMap, type FetchMap,
+} from './waterWind';
 
 /** Meters per repeat of the wave textures. */
 const WAVE_TILE = 80;
-const DRIFT_A = new Vector2(0.011, 0.006);
-const DRIFT_B = new Vector2(-0.007, 0.013);
+/** The finer clearcoat waves repeat this many times per WAVE_TILE, and run this far off the wind, rad. */
+const FINE_REPEAT = 2.7;
+const FINE_TURN = 0.45;
+/** Gust eddies over the water, m (lakeWeather.ts GUST_SCALE_OPEN), and the gust height the water shows. */
+const GUST_SCALE = 160;
+const GUST_HEIGHT = 10;
+/** Cat's-paws are drawn this much stronger than the gust itself, so a pilot can read them. */
+const PATCH_GAIN = 1.5;
+/** Rebuild the shelter map when the wind turns more than this, rad. */
+const REFETCH_TURN = 0.035;
+
+/** The weather's gust noise (weather/noise.ts hash3, valueNoise3, fbm3), exactly, in GLSL. */
+const GUST_GLSL = /* glsl */ `
+  uniform vec2 uWindToward;
+  uniform float uWind10;
+  uniform float uGustSigma;
+  uniform vec2 uGustOffset;
+  uniform float uGustTime;
+  uniform float uWaterTime;
+  uniform sampler2D uFetchMap;
+  uniform float uWaterDebug;
+  uniform vec4 uFetchBounds;
+  varying vec3 vWaterPos;
+  float wHash(int i, int j, int k) {
+    uint h = uint(i) * 0x27d4eb2du ^ uint(j) * 0x165667b1u ^ uint(k) * 0x9e3779b1u;
+    h = (h ^ (h >> 15u)) * 0x85ebca6bu;
+    h = (h ^ (h >> 13u)) * 0xc2b2ae35u;
+    h ^= h >> 16u;
+    return float(h) * (1.0 / 4294967296.0);
+  }
+  float wValue(vec3 p, int seed) {
+    vec3 fl = floor(p);
+    ivec3 i = ivec3(fl);
+    vec3 f = p - fl;
+    f = f * f * (3.0 - 2.0 * f);
+    int s = seed * 1013;
+    float v000 = wHash(i.x + s, i.y, i.z) * 2.0 - 1.0;
+    float v100 = wHash(i.x + 1 + s, i.y, i.z) * 2.0 - 1.0;
+    float v010 = wHash(i.x + s, i.y + 1, i.z) * 2.0 - 1.0;
+    float v110 = wHash(i.x + 1 + s, i.y + 1, i.z) * 2.0 - 1.0;
+    float v001 = wHash(i.x + s, i.y, i.z + 1) * 2.0 - 1.0;
+    float v101 = wHash(i.x + 1 + s, i.y, i.z + 1) * 2.0 - 1.0;
+    float v011 = wHash(i.x + s, i.y + 1, i.z + 1) * 2.0 - 1.0;
+    float v111 = wHash(i.x + 1 + s, i.y + 1, i.z + 1) * 2.0 - 1.0;
+    float y0 = mix(mix(v000, v100, f.x), mix(v010, v110, f.x), f.y);
+    float y1 = mix(mix(v001, v101, f.x), mix(v011, v111, f.x), f.y);
+    return mix(y0, y1, f.z);
+  }
+  float wFbm(vec3 p, int seed) {
+    return wValue(p, seed) + 0.5 * wValue(p * 2.03 + vec3(17.1, -5.3, 9.7), seed + 7);
+  }`;
 
 export class Water {
   readonly meshes: Mesh[] = [];
   private readonly material: MeshPhysicalMaterial;
   private readonly mapA: Texture;
   private readonly mapB: Texture;
+  /** What the shader knows of the wind, set each frame from the weather. */
+  private readonly uniforms = {
+    uWindToward: { value: new Vector2(0, 1) },
+    uWind10: { value: 3 },
+    uGustSigma: { value: 0 },
+    uGustOffset: { value: new Vector2() },
+    uGustTime: { value: 0 },
+    uWaterTime: { value: 0 },
+    uFetchMap: { value: null as Texture | null },
+    uFetchBounds: { value: new Vector4(0, 0, 1, 1) },
+    uWaterDebug: { value: 0 },
+  };
 
-  constructor(grids: { grid: TerrainGrid; hole?: Rect }[], lakes: LakeMeta[], envMap: Texture) {
+  /** Dev check: 0 normal, 1 shows the shelter map, 2 the local wind the water shows. */
+  set debug(mode: number) {
+    this.uniforms.uWaterDebug.value = mode;
+  }
+  private fetchMap: DataTexture | null = null;
+  /** The wind direction the shelter map was built for. */
+  private fetchFor = new Vector2(Number.NaN, Number.NaN);
+  private readonly field: GustField = { towardX: 0, towardZ: 1, speed10: 3, sigma: 0, time: 0 };
+
+  constructor(
+    grids: { grid: TerrainGrid; hole?: Rect }[],
+    lakes: LakeMeta[],
+    envMap: Texture,
+    /** The detailed area, where coves and banks are sheltered from the wind. */
+    private readonly shelterBounds?: Rect,
+  ) {
     this.mapA = waveNormalMap(1);
     this.mapB = waveNormalMap(2);
-    this.mapB.repeat.set(2.7, 2.7);
+    this.mapB.repeat.set(FINE_REPEAT, FINE_REPEAT);
     this.material = new MeshPhysicalMaterial({
       color: 0x1c4a57,
       roughness: 0.14,
       metalness: 0,
       normalMap: this.mapA,
-      normalScale: new Vector2(0.15, 0.15),
+      // The shader sets the ripple strength from the wind (normalScale and its clearcoat twin are 1).
+      normalScale: new Vector2(1, 1),
       clearcoat: 1,
       clearcoatRoughness: 0.04,
       clearcoatNormalMap: this.mapB,
-      clearcoatNormalScale: new Vector2(0.12, 0.12),
+      clearcoatNormalScale: new Vector2(1, 1),
       envMap,
       envMapIntensity: 1,
       transparent: true,
       opacity: 0.88,
     });
+    this.uniforms.uFetchMap.value = this.blankFetch();
+    const glsl = (v: number) => v.toFixed(4);
     this.material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = patch(shader.vertexShader, [
+        ['#include <common>', '#include <common>\nvarying vec3 vWaterPos;'],
+        ['#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'],
+      ]);
       shader.fragmentShader = patch(shader.fragmentShader, [
-        // Calm the ripples with distance: far away they only shimmer and tile.
-        ['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nfloat waterDetail = 1.0 - 0.85 * smoothstep(150.0, 1800.0, length(vViewPosition));'],
-        ['#include <normal_fragment_maps>', patch(ShaderChunk.normal_fragment_maps, [['mapN.xy *= normalScale;', 'mapN.xy *= normalScale * waterDetail;']])],
-        ['#include <clearcoat_normal_fragment_maps>', patch(ShaderChunk.clearcoat_normal_fragment_maps, [['clearcoatMapN.xy *= clearcoatNormalScale;', 'clearcoatMapN.xy *= clearcoatNormalScale * waterDetail;']])],
+        ['#include <common>', `#include <common>\n${GUST_GLSL}`],
+        [
+          '#include <normal_fragment_begin>',
+          /* glsl */ `#include <normal_fragment_begin>
+          // Calm the ripples with distance: far away they only shimmer and tile.
+          float waterDetail = 1.0 - 0.85 * smoothstep(150.0, 1800.0, length(vViewPosition));
+          // The wind on the water here: the mean wind, the weather's own gust here (10 m up), the shelter.
+          vec3 gustAt = vec3(
+            vWaterPos.x / ${glsl(GUST_SCALE)} - uGustOffset.x,
+            (vWaterPos.y + ${glsl(GUST_HEIGHT)}) / ${glsl(GUST_SCALE)},
+            vWaterPos.z / ${glsl(GUST_SCALE)} - uGustOffset.y + uGustTime);
+          float gust = uGustSigma > 0.0 ? wFbm(gustAt, 1) : 0.0;
+          vec2 fetchUv = (vWaterPos.xz - uFetchBounds.xy) / uFetchBounds.zw;
+          float shelter = any(lessThan(fetchUv, vec2(0.0))) || any(greaterThan(fetchUv, vec2(1.0))) ? 1.0 : texture2D(uFetchMap, fetchUv).r;
+          float localWind = max(0.0, uWind10 + uGustSigma * gust * ${glsl(PATCH_GAIN)}) * shelter;
+          float waterRough = smoothstep(${glsl(GLASSY_WIND)}, ${glsl(FULL_ROUGH_WIND)}, localWind);`,
+        ],
+        ['#include <normal_fragment_maps>', patch(ShaderChunk.normal_fragment_maps, [['mapN.xy *= normalScale;', 'mapN.xy *= normalScale * waterDetail * mix(0.02, 0.32, waterRough);']])],
+        ['#include <clearcoat_normal_fragment_maps>', patch(ShaderChunk.clearcoat_normal_fragment_maps, [['clearcoatMapN.xy *= clearcoatNormalScale;', 'clearcoatMapN.xy *= clearcoatNormalScale * waterDetail * mix(0.015, 0.26, waterRough);']])],
+        [
+          '#include <aomap_fragment>',
+          /* glsl */ `#include <aomap_fragment>
+          {
+            // Rough water reflects less of the bright sky: wind lanes read darker, and a gust darker still
+            // (cat's-paws), even far off where the ripples themselves have faded.
+            // Stronger in gustier weather (sigma against the mean wind: 0.15 light, 0.32 strong).
+            float pawGain = 0.35 * (0.3 + 2.0 * min(0.35, uGustSigma / max(uWind10, 1.5)));
+            float paw = uGustSigma > 0.0 ? clamp(gust / 1.1, -1.0, 1.0) : 0.0;
+            float sheen = mix(1.0, 0.6, waterRough) * (1.0 - pawGain * paw * shelter);
+            reflectedLight.indirectSpecular *= sheen;
+            clearcoatSpecularIndirect *= sheen;
+          }`,
+        ],
+        [
+          '#include <opaque_fragment>',
+          /* glsl */ `{
+            // Whitecaps: short crests across the wind, coming and going; far off, just a paler lake.
+            float cover = ${glsl(WHITECAP_MAX)} * smoothstep(${glsl(WHITECAP_FROM)}, ${glsl(WHITECAP_FULL)}, localWind);
+            vec2 wd = uWindToward, wp = vec2(-wd.y, wd.x);
+            vec3 crest = vec3(dot(vWaterPos.xz, wd) / 2.0, dot(vWaterPos.xz, wp) / 5.0, uWaterTime * 0.7);
+            float n = wValue(crest, 5) * 0.7 + wValue(crest * 2.1 + 3.3, 6) * 0.3;
+            float edge = 1.0 - 9.0 * cover;
+            float fleck = cover > 0.0 ? smoothstep(edge - 0.05, edge + 0.02, n) : 0.0;
+            float near = 1.0 - smoothstep(250.0, 1400.0, length(vViewPosition));
+            float foam = mix(cover * 0.5, fleck, near);
+            outgoingLight = mix(outgoingLight, vec3(0.74, 0.77, 0.78), foam);
+            diffuseColor.a = mix(diffuseColor.a, 1.0, foam);
+            // Dev check (window.tfs.world.water.debug): 1 shows the shelter, 2 the local wind (0..15 m/s).
+            if (uWaterDebug > 0.5) {
+              float v = uWaterDebug < 1.5 ? shelter : localWind / 15.0;
+              outgoingLight = vec3(v, v, v);
+              diffuseColor.a = 1.0;
+            }
+          }
+          #include <opaque_fragment>`,
+        ],
       ]);
     };
-    this.material.customProgramCacheKey = () => 'lake-water-v1';
+    this.material.customProgramCacheKey = () => 'lake-water-v2';
     for (const { grid, hole } of grids) {
       for (const lake of lakes) {
         const geometry = lakeGeometry(grid, lake, hole);
@@ -61,11 +208,53 @@ export class Water {
     }
   }
 
-  update(dt: number): void {
-    this.mapA.offset.addScaledVector(DRIFT_A, dt);
-    this.mapB.offset.addScaledVector(DRIFT_B, dt);
-    this.mapA.offset.set(this.mapA.offset.x % 1, this.mapA.offset.y % 1);
-    this.mapB.offset.set(this.mapB.offset.x % 1, this.mapB.offset.y % 1);
+  /**
+   * Call once per frame. `weather` gives the wind the water shows; `world` the lake and banks for the
+   * shelter map (rebuilt when the wind turns).
+   */
+  update(dt: number, weather?: { gustField?(out?: GustField): GustField } | null, world?: Pick<World, 'waterLevelAt' | 'heightAt'>): void {
+    const f = weather?.gustField ? weather.gustField(this.field) : this.field;
+    const u = this.uniforms;
+    u.uWindToward.value.set(f.towardX, f.towardZ);
+    u.uWind10.value = f.speed10;
+    u.uGustSigma.value = f.sigma;
+    // The gust field's drift, in eddies (small numbers, so the shader keeps its precision).
+    u.uGustOffset.value.set((f.towardX * f.speed10 * f.time) / GUST_SCALE, (f.towardZ * f.speed10 * f.time) / GUST_SCALE);
+    u.uGustTime.value = f.time * 0.05;
+    u.uWaterTime.value = f.time;
+    // Ripples drift downwind, faster in a stronger wind; the finer set runs a little off the wind.
+    const speed = 0.4 + 0.18 * f.speed10;
+    const c = Math.cos(FINE_TURN), s = Math.sin(FINE_TURN);
+    this.mapA.offset.x = (this.mapA.offset.x - (f.towardX * speed * dt) / WAVE_TILE) % 1;
+    this.mapA.offset.y = (this.mapA.offset.y - (f.towardZ * speed * dt) / WAVE_TILE) % 1;
+    const fine = (1.3 * speed * dt * FINE_REPEAT) / WAVE_TILE;
+    this.mapB.offset.x = (this.mapB.offset.x - (f.towardX * c - f.towardZ * s) * fine) % 1;
+    this.mapB.offset.y = (this.mapB.offset.y - (f.towardX * s + f.towardZ * c) * fine) % 1;
+    if (world && this.shelterBounds && f.speed10 > 0.1) {
+      const turned = Math.acos(Math.max(-1, Math.min(1, f.towardX * this.fetchFor.x + f.towardZ * this.fetchFor.y)));
+      if (!(turned < REFETCH_TURN)) this.setShelter(buildFetchMap(this.shelterBounds, f.towardX, f.towardZ, (x, z) => world.waterLevelAt(x, z), (x, z) => world.heightAt(x, z)), f);
+    }
+  }
+
+  private setShelter(map: FetchMap, f: GustField): void {
+    this.fetchFor.set(f.towardX, f.towardZ);
+    const tex = new DataTexture(map.data, map.nx, map.nz, RedFormat, UnsignedByteType);
+    tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+    tex.magFilter = tex.minFilter = LinearFilter;
+    tex.unpackAlignment = 1;
+    tex.needsUpdate = true;
+    this.fetchMap?.dispose();
+    this.fetchMap = tex;
+    this.uniforms.uFetchMap.value = tex;
+    this.uniforms.uFetchBounds.value.set(map.minX, map.minZ, map.nx * map.cell, map.nz * map.cell);
+  }
+
+  /** Open water everywhere until the first shelter map is built. */
+  private blankFetch(): DataTexture {
+    const tex = new DataTexture(new Uint8Array([255]), 1, 1, RedFormat, UnsignedByteType);
+    tex.unpackAlignment = 1;
+    tex.needsUpdate = true;
+    return tex;
   }
 
   dispose(): void {
@@ -73,6 +262,7 @@ export class Water {
     this.material.dispose();
     this.mapA.dispose();
     this.mapB.dispose();
+    this.fetchMap?.dispose();
   }
 }
 

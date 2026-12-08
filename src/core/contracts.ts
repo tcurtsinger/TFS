@@ -6,11 +6,14 @@
 import type { Object3D, Quaternion, Scene, Vector3, PerspectiveCamera } from 'three';
 
 export interface World {
-  /** Terrain height (meters MSL) at a world x/z. Outside the map returns the edge height. */
+  /**
+   * Ground height (meters MSL) at a world x/z, on the same triangles as the most detailed terrain
+   * mesh. Under a lake this is the lake bottom. Outside `bounds` it clamps to the edge.
+   */
   heightAt(x: number, z: number): number;
-  /** Lake surface height, meters MSL. */
-  readonly waterLevel: number;
-  /** True where the lake surface is above the terrain. */
+  /** Water surface height (meters MSL) at x/z, or null on dry land. Each lake has its own level. */
+  waterLevelAt(x: number, z: number): number | null;
+  /** waterLevelAt(x, z) !== null. */
   isWater(x: number, z: number): boolean;
   /** Map extent in world meters. */
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };

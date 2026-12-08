@@ -13,7 +13,6 @@ const SEGMENTS = 256;
 const WATER_LEVEL = 196;
 
 export class PlaceholderWorld implements World {
-  readonly waterLevel = WATER_LEVEL;
   readonly bounds = { minX: -SIZE / 2, maxX: SIZE / 2, minZ: -SIZE / 2, maxZ: SIZE / 2 };
 
   constructor(scene: Scene) {
@@ -57,8 +56,12 @@ export class PlaceholderWorld implements World {
     return 170 + valley * (90 + hills + 40);
   }
 
+  waterLevelAt(x: number, z: number): number | null {
+    return this.heightAt(x, z) < WATER_LEVEL ? WATER_LEVEL : null;
+  }
+
   isWater(x: number, z: number): boolean {
-    return this.heightAt(x, z) < this.waterLevel;
+    return this.waterLevelAt(x, z) !== null;
   }
 
   update(_dt: number, _camera: PerspectiveCamera): void {}

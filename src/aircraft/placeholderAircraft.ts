@@ -5,7 +5,8 @@
 import { BoxGeometry, Group, Mesh, MeshLambertMaterial, Quaternion, Vector3, Euler } from 'three';
 import type { Aircraft, AircraftState, Controls, World } from '../core/contracts';
 
-const START = { x: 0, z: -400, altitudeMSL: 350, heading: Math.PI * 1.5 }; // over the dam, flying west
+// Over Lake Travis just upstream (north-west) of Mansfield Dam, flying west up the lake.
+const START = { x: -300, z: -600, altitudeMSL: 350, heading: Math.PI * 1.5 };
 
 export class PlaceholderAircraft implements Aircraft {
   readonly object3d = new Group();
@@ -66,7 +67,8 @@ export class PlaceholderAircraft implements Aircraft {
     const s = this.state;
     s.airspeed = s.velocity.length();
     s.altitudeMSL = s.position.y;
-    s.altitudeAGL = s.position.y - Math.max(world.heightAt(s.position.x, s.position.z), world.waterLevel);
+    const { x, z } = s.position;
+    s.altitudeAGL = s.position.y - (world.waterLevelAt(x, z) ?? world.heightAt(x, z));
     s.verticalSpeed = s.velocity.y;
     const fwd = new Vector3(0, 0, -1).applyQuaternion(s.quaternion);
     s.heading = (Math.atan2(fwd.x, -fwd.z) + Math.PI * 2) % (Math.PI * 2);

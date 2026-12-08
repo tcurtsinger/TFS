@@ -1,7 +1,7 @@
 /**
  * "Glass tapes" flight display (Travis's pick, Designs/TFS/flight-hud/glass-tapes.html):
  * airspeed tape left, altitude tape + climb bar right, heading tape on top, slip ball and an
- * engine strip (throttle, rpm, fuel, trim) at the bottom, plus stall and crash banners.
+ * engine strip (throttle, rpm, fuel, trim) at the bottom, plus the stall banner (crashes: crashScreen.ts).
  *
  * Laid out on a 1600×900 frame scaled to fit the window, like the mockup. Tape scales are built
  * once (the altitude scale in chunks) and slid with transforms; text only changes when it differs.
@@ -49,7 +49,8 @@ export interface HudExtras {
 }
 
 export class GlassHud {
-  private readonly frame: HTMLElement;
+  /** The 1600×900 HUD frame (other HUD parts, like the map, are placed in it). */
+  readonly frame: HTMLElement;
   private readonly el: Record<string, Element> = {};
   private readonly text = new Map<Element, string>();
   private spdUnits: string | null = null;
@@ -128,8 +129,7 @@ export class GlassHud {
         <div class="g-cell">TRIM <b data-trim style="min-width:4ch"></b></div>
       </div>
 
-      <div class="g-banner g-stall" data-stall>STALL <small>nose down, add power</small></div>
-      <div class="g-banner g-crash" data-crash><span data-crash-why></span> <small>press <kbd>⌫</kbd> or <kbd>View</kbd> to fly again</small></div>`;
+      <div class="g-banner g-stall" data-stall>STALL <small>nose down, add power</small></div>`;
     root.appendChild(this.frame);
 
     for (const node of this.frame.querySelectorAll('*')) {
@@ -214,8 +214,6 @@ export class GlassHud {
 
     // ---- banners ----
     this.toggle('stall', 'on', warn && !x.paused);
-    this.toggle('crash', 'on', s.crashed && !x.paused);
-    if (s.crashed) this.setText('crash-why', s.crashReason || 'Crashed');
   }
 
   // ------------------------------------------------------------------------------------------

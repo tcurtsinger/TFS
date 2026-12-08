@@ -1,9 +1,11 @@
+import { loadingDone, loadingFailed, loadingProgress } from './hud/loading';
 import { Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight } from './aircraft/floatUltralight';
-import { CalmWeather } from './weather/calmWeather';
+import { LakeWeather } from './weather/lakeWeather';
+import { onSettingsChange, settings } from './core/settings';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -19,19 +21,27 @@ renderer.toneMapping = ACESFilmicToneMapping;
 app.appendChild(renderer.domElement);
 
 const scene = new Scene();
-const world = await LakeTravisWorld.load(scene, renderer);
+loadingProgress(null, 'Loading the lake…');
+const world = await LakeTravisWorld.load(scene, renderer).catch((err: unknown) => {
+  loadingFailed(err);
+  throw err;
+});
 const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
 const input = new GameInput(renderer.domElement);
+// Wind, gusts and thermals follow the pause-screen settings.
+const weather = new LakeWeather(world, settings);
+onSettingsChange((s) => weather.configure(s));
+
 const ctx: GameContext = {
   scene,
   world,
-  weather: new CalmWeather(),
+  weather,
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),
-  hud: new GameHud(hudRoot, input, world),
+  hud: new GameHud(hudRoot, input, world, aircraft),
 };
 // Dev builds only: reach the game from the browser console (window.tfs) to inspect or debug.
 if (import.meta.env.DEV) Object.assign(window, { tfs: { ...ctx, renderer } });
@@ -44,6 +54,7 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+loadingDone();
 
 // Start paused: the HUD shows the start screen until the player starts flying.
 let paused = true;

@@ -11,6 +11,7 @@
  *   Trim     T nose down, G nose up  D-pad up nose down, down nose up
  *   Camera   C                       Y
  *   Look     drag mouse, wheel zoom  Right stick, click to recentre
+ *   Map      M                       X
  *   Pause    Esc or P                Menu (Start)
  *   Reset    Backspace               View (Back)
  */
@@ -50,7 +51,7 @@ const EXPO = 0.35;
 
 const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace',
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyC', 'KeyP',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyC', 'KeyP', 'KeyM',
 ]);
 
 const enum Pad {
@@ -76,6 +77,8 @@ export class GameInput implements Input {
   readonly controls: Controls = { pitch: 0, roll: 0, yaw: 0, throttle: START_THROTTLE, brake: 0 };
   readonly actions: Actions = { cycleCamera: false, togglePause: false, reset: false };
   readonly look: LookInput = { dragX: 0, dragY: 0, dragging: false, stickX: 0, stickY: 0, zoom: 0, recenter: false };
+  /** One-shot UI presses outside the shared contract (true for one frame). */
+  readonly ui = { toggleMap: false };
 
   /** Pitch trim, −1..1 of stick travel (+ = nose up). Added to pitch. */
   get trim(): number {
@@ -166,6 +169,7 @@ export class GameInput implements Input {
     let padRoll = 0;
     let padYaw = 0;
 
+    let toggleMap = tap('KeyM');
     const act = {
       cycleCamera: tap('KeyC'),
       togglePause: tap('Escape', 'KeyP'),
@@ -192,6 +196,7 @@ export class GameInput implements Input {
       this.look.stickY = ax(3);
       this.look.recenter = edge(Pad.RStick);
       act.cycleCamera ||= edge(Pad.Y);
+      toggleMap ||= edge(Pad.X);
       act.togglePause ||= edge(Pad.Menu);
       act.reset ||= edge(Pad.View);
       this.padPrev = pad.buttons.map((x) => x.pressed);
@@ -217,6 +222,7 @@ export class GameInput implements Input {
       c.throttle = START_THROTTLE;
       this.trimValue = 0;
     }
+    this.ui.toggleMap = toggleMap;
     this.queued.clear();
     this.pressed.clear();
 

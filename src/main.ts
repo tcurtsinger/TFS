@@ -3,7 +3,8 @@ import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight } from './aircraft/floatUltralight';
-import { CalmWeather } from './weather/calmWeather';
+import { LakeWeather } from './weather/lakeWeather';
+import { settings } from './core/settings';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -27,7 +28,7 @@ const input = new GameInput(renderer.domElement);
 const ctx: GameContext = {
   scene,
   world,
-  weather: new CalmWeather(),
+  weather: new LakeWeather(world, settings),
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),

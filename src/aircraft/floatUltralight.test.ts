@@ -290,6 +290,14 @@ describe('FloatUltralight in wind', () => {
     expect((s.airspeed - ground) * KT).toBeLessThan(13);
   });
 
+  it('starts at the start airspeed whatever the wind', () => {
+    const { w, a } = setup();
+    const tail = new Vector3(Math.sin(START.heading), 0, -Math.cos(START.heading)).multiplyScalar(6);
+    fly(a, w, PHYSICS_DT, controls({ throttle: 0.7 }), undefined, new SteadyWeather(tail));
+    expect(a.state.airspeed).toBeCloseTo(START.airspeed, 0);
+    expect(Math.hypot(a.state.velocity.x, a.state.velocity.z)).toBeCloseTo(START.airspeed + 6, 0);
+  });
+
   it('climbs in rising air', () => {
     const calmRun = setup();
     fly(calmRun.a, calmRun.w, 30, controls({ throttle: 0.5 }));
@@ -299,3 +307,22 @@ describe('FloatUltralight in wind', () => {
     expect(gained).toBeGreaterThan(30);
   });
 });
+
+describe('FloatUltralight in uneven lift', () => {
+  it('rolls away from the wing in rising air', () => {
+    const { w, a } = setup();
+    // Rising air only west of the aircraft; flying north, that is under the left wing.
+    a.placeAt(w, 0, 0, 0, 400);
+    a.state.velocity.set(0, 0, -20);
+    const leftLift: Weather = {
+      surfaceWind: { from: 0, speed: 0 },
+      windAt: (x, _y, _z, out) => out.set(0, x < 0 ? 2 : 0, 0),
+      step: () => {},
+    };
+    fly(a, w, 0.8, controls({ throttle: 0.7 }), undefined, leftLift);
+    const right = new Vector3(1, 0, 0).applyQuaternion(a.state.quaternion);
+    // Right wing down = rolled right.
+    expect(right.y).toBeLessThan(-0.02);
+  });
+});
+

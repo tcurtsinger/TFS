@@ -65,6 +65,9 @@ const _rightFlat = new Vector3();
 const _dq = new Quaternion();
 const _iw = new Vector3();
 const _hydro = new Vector3();
+const _up = new Vector3();
+const _tip = new Vector3();
+const _tipWind = new Vector3();
 
 export class FloatUltralight implements Aircraft {
   readonly state: AircraftState = {
@@ -110,6 +113,8 @@ export class FloatUltralight implements Aircraft {
   /** Seconds since any float touched; liftoff is declared after a short time clear. */
   private sinceContact = 0;
   private airborne = true;
+  /** After reset(): add the local wind on the first step so the start airspeed is right. */
+  private matchWindOnNextStep = false;
   private readonly contacts: ContactPoint[] = [];
   private readonly prevPos = new Vector3();
   private readonly prevQuat = new Quaternion();
@@ -149,6 +154,7 @@ export class FloatUltralight implements Aircraft {
     this.airborne = true;
     this.sinceContact = 0;
     this.wind.set(0, 0, 0);
+    this.matchWindOnNextStep = true;
     this.prevPos.copy(s.position);
     this.prevQuat.copy(s.quaternion);
     this.updateDerived(world, 0);
@@ -190,6 +196,14 @@ export class FloatUltralight implements Aircraft {
     // --- Air-relative velocity in body axes -------------------------------------------------
     _qInv.copy(s.quaternion).invert();
     weather.windAt(s.position.x, s.position.y, s.position.z, this.wind);
+    if (this.matchWindOnNextStep) {
+      // reset() set the start speed through still air; fly it through the air that's actually here.
+      this.matchWindOnNextStep = false;
+      s.velocity.x += this.wind.x;
+      s.velocity.z += this.wind.z;
+    }
+    // Air rising more under one wing than the other (the edge of a thermal) rolls the aircraft.
+    const tipUpwash = this.tipUpwashDifference(weather);
     _vb.copy(s.velocity).sub(this.wind).applyQuaternion(_qInv);
     const V = _vb.length();
     const fwdSpeed = -_vb.z;
@@ -252,7 +266,9 @@ export class FloatUltralight implements Aircraft {
 
     const L =
       qWing * Wg.area * Wg.span * (A.clBeta * beta + A.clBetaStall * stall * beta + A.clP * ph + A.clR * rh) +
-      qWing * Wg.area * Wg.span * A.clAileron * rollIn;
+      qWing * Wg.area * Wg.span * A.clAileron * rollIn +
+      // Each half-wing's angle of attack changes by its upwash / V; the lift acts ~b/4 out.
+      (V > 5 ? qWing * (Wg.area / 2) * A.clAlpha * (tipUpwash / V) * (Wg.span / 4) * (1 - stall) : 0);
     // Pitch stability and the fin's yaw stability come mostly from the tail, which sits in the
     // propwash, so they scale with qTail like the elevator and rudder do. That keeps the trimmed
     // angle of attack the same at any power: stick sets the speed, throttle sets climb or descent.
@@ -312,6 +328,18 @@ export class FloatUltralight implements Aircraft {
     let d = this.propAngle - this.prevPropAngle;
     if (d < 0) d += Math.PI * 2;
     this.model.setPropeller(this.prevPropAngle + d * alpha, this.state.rpm / U.engine.maxRpm);
+  }
+
+  /** Upwash at the left wingtip minus the right (body-up component of the wind), m/s. */
+  private tipUpwashDifference(weather: Weather): number {
+    const s = this.state;
+    const half = U.wing.span * 0.45;
+    _up.set(0, 1, 0).applyQuaternion(s.quaternion);
+    _tip.set(-half, 1.3, 0).applyQuaternion(s.quaternion).add(s.position);
+    const left = weather.windAt(_tip.x, _tip.y, _tip.z, _tipWind).dot(_up);
+    _tip.set(half, 1.3, 0).applyQuaternion(s.quaternion).add(s.position);
+    const right = weather.windAt(_tip.x, _tip.y, _tip.z, _tipWind).dot(_up);
+    return left - right;
   }
 
   /** Body pitch above the flight path that gives level flight at an airspeed (attached flow). */

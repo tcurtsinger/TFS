@@ -1,5 +1,5 @@
 import { loadingDone, loadingFailed, loadingProgress } from './hud/loading';
-import { Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
+import { Scene, Vector2, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
@@ -7,6 +7,7 @@ import { FloatUltralight } from './aircraft/floatUltralight';
 import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
 import { FlightAudio } from './audio/flightAudio';
+import { Spray } from './effects/spray';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -60,6 +61,9 @@ resize();
 loadingDone();
 
 const audio = new FlightAudio();
+const spray = new Spray();
+const bufferSize = new Vector2();
+scene.add(spray.object);
 if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
@@ -88,6 +92,8 @@ startLoop({
     ctx.cameraRig.update(dt, ctx.aircraft);
     ctx.world.update(dt, ctx.cameraRig.camera);
     audio.update(ctx.aircraft, paused, dt);
+    spray.update(dt, ctx.aircraft, ctx.world, paused);
+    spray.setView(renderer.getDrawingBufferSize(bufferSize).y, ctx.cameraRig.camera.fov);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
     renderer.render(ctx.scene, ctx.cameraRig.camera);
   },

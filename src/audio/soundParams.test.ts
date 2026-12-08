@@ -7,7 +7,7 @@ function state(o: Partial<AircraftState> = {}): AircraftState {
   return {
     position: new Vector3(), quaternion: new Quaternion(), velocity: new Vector3(), airspeed: 20, aoa: 0,
     sideslip: 0, altitudeMSL: 300, altitudeAGL: 100, verticalSpeed: 0, heading: 0, throttle: 0.7, rpm: 5150,
-    fuel: 1, stallWarning: false, onGround: false, crashed: false, crashReason: '', ...o,
+    fuel: 1, stallWarning: false, onGround: false, crashed: false, crashReason: '', buffet: 0, gLoad: 1, ...o,
   };
 }
 

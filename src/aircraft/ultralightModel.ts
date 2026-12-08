@@ -19,7 +19,8 @@ import {
 import type { AircraftState } from '../core/contracts';
 import { CockpitGauges, GAUGES_ASPECT, type SpeedUnits } from './cockpitGauges';
 import { surfaceAngles } from './controlSurfaces';
-import { PartBin, alongMatrix, at, cap, grid, tube } from './modelParts';
+import { PartBin, alongMatrix, at, cap, grid, paint, tube } from './modelParts';
+import { COLOR_SCHEMES, type ColorScheme } from './colorSchemes';
 import { PilotRig } from './pilotRig';
 
 export interface UltralightModel {
@@ -45,6 +46,8 @@ export interface UltralightModel {
   setControls(pitch: number, roll: number, yaw: number, throttle?: number): void;
   /** The water rudders, 0 down in the water to 1 flipped up out of it. */
   setWaterRudders(up: number): void;
+  /** Repaint the sail, its trim, the floats and the pilot's jacket (Settings → Aircraft). */
+  setScheme(scheme: ColorScheme): void;
   /** Redraw the pod's gauges (often when `live`, i.e. seen from the cockpit; rarely otherwise). */
   updateInstruments(dt: number, state: AircraftState, units: SpeedUnits, live: boolean): void;
   /** Reflections for the metal, gelcoat and windscreen (the sky's environment map). */
@@ -84,10 +87,12 @@ const POD_TILT = -0.38;
 // ---- Colours (sRGB) ----------------------------------------------------------------------------
 /** Wing pieces are white: the sail texture carries their colours. */
 const WHITE = 0xffffff;
+/** Colours; the sail, trim, floats and jacket are the classic scheme's until setScheme repaints them. */
 const C = {
-  sail: 0xf3f1ea,
-  trim: 0xc8372d,
-  navy: 0x23395d,
+  sail: COLOR_SCHEMES.classic.sail,
+  trim: COLOR_SCHEMES.classic.trim,
+  /** The air filter and the fuel cap stay red whatever the scheme. */
+  red: 0xc8372d,
   alu: 0xc9ced4,
   fitting: 0x5b6067,
   cable: 0x2e3135,
@@ -97,10 +102,10 @@ const C = {
   black: 0x1d1e21,
   ceramic: 0xe8e8e2,
   exhaust: 0x806f62,
-  float: 0xf2c230,
+  float: COLOR_SCHEMES.classic.floats,
   wood: 0x8b5a2b,
   propTip: 0xf2c230,
-  jacket: 0x2f4b6e,
+  jacket: COLOR_SCHEMES.classic.jacket,
   pants: 0x3a3f47,
   glove: 0x26282b,
   boot: 0x3b2a1f,
@@ -165,38 +170,40 @@ function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D)
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 /** The sail: u along the span (root to tip), v down the chord (leading edge at the top). */
-function sailTexture(): CanvasTexture | null {
-  return canvasTexture(1024, 256, (c) => {
-    const W = 1024, H = 256;
-    c.fillStyle = hex(C.sail);
-    c.fillRect(0, 0, W, H);
-    // A faint weave so the cloth doesn't look like plastic.
-    for (let y = 0; y < H; y += 2) {
-      c.fillStyle = `rgba(0,0,0,${0.012 + 0.012 * ((y * 7) % 3)})`;
-      c.fillRect(0, y, W, 1);
+function sailTexture(scheme: ColorScheme): CanvasTexture | null {
+  return canvasTexture(1024, 256, (c) => drawSail(c, scheme));
+}
+
+function drawSail(c: CanvasRenderingContext2D, scheme: ColorScheme): void {
+  const W = c.canvas.width, H = c.canvas.height;
+  c.fillStyle = hex(scheme.sail);
+  c.fillRect(0, 0, W, H);
+  // A faint weave so the cloth doesn't look like plastic.
+  for (let y = 0; y < H; y += 2) {
+    c.fillStyle = `rgba(0,0,0,${0.012 + 0.012 * ((y * 7) % 3)})`;
+    c.fillRect(0, y, W, 1);
+  }
+  // Leading-edge panel and a pinstripe, a tip in the trim colour.
+  c.fillStyle = hex(scheme.trim);
+  c.fillRect(0, 0, W, 0.16 * H);
+  c.fillStyle = hex(scheme.stripe);
+  c.fillRect(0, 0.19 * H, W, 0.025 * H);
+  c.fillStyle = hex(scheme.trim);
+  c.fillRect(0.936 * W, 0, 0.064 * W, H);
+  // Spanwise seams.
+  c.fillStyle = 'rgba(60,50,40,0.08)';
+  for (const t of [0.16, 0.55]) c.fillRect(0, t * H, W, 1);
+  // Rib tapes over each rib, with stitching either side.
+  for (let s = 0; s <= HALF_SPAN; s += RIB) {
+    const x = (s / HALF_SPAN) * W;
+    c.fillStyle = 'rgba(70,60,45,0.1)';
+    c.fillRect(x - 3, 0, 6, H);
+    c.fillStyle = 'rgba(40,35,30,0.2)';
+    for (let y = 2; y < H; y += 6) {
+      c.fillRect(x - 4, y, 1, 3);
+      c.fillRect(x + 3, y, 1, 3);
     }
-    // Leading-edge panel and a pinstripe, a red tip.
-    c.fillStyle = hex(C.trim);
-    c.fillRect(0, 0, W, 0.16 * H);
-    c.fillStyle = hex(C.navy);
-    c.fillRect(0, 0.19 * H, W, 0.025 * H);
-    c.fillStyle = hex(C.trim);
-    c.fillRect(0.936 * W, 0, 0.064 * W, H);
-    // Spanwise seams.
-    c.fillStyle = 'rgba(60,50,40,0.08)';
-    for (const t of [0.16, 0.55]) c.fillRect(0, t * H, W, 1);
-    // Rib tapes over each rib, with stitching either side.
-    for (let s = 0; s <= HALF_SPAN; s += RIB) {
-      const x = (s / HALF_SPAN) * W;
-      c.fillStyle = 'rgba(70,60,45,0.1)';
-      c.fillRect(x - 3, 0, 6, H);
-      c.fillStyle = 'rgba(40,35,30,0.2)';
-      for (let y = 2; y < H; y += 6) {
-        c.fillRect(x - 4, y, 1, 3);
-        c.fillRect(x + 3, y, 1, 3);
-      }
-    }
-  });
+  }
 }
 
 /** The spinning prop: a faint wooden disc with a bright ring where the painted tips run. */
@@ -486,7 +493,7 @@ function propGeometry(): BufferGeometry {
   );
   spinner.rotateX(Math.PI / 2); // axis y → aft (+z)
   spinner.translate(0, 0, 0.045);
-  bin.add(spinner, C.trim);
+  bin.add(spinner, C.trim, undefined, 'trim');
   return bin.merge();
 }
 
@@ -497,7 +504,7 @@ export function buildUltralightModel(): UltralightModel {
   const root = new Group();
   root.name = 'ultralight';
 
-  const sailMap = sailTexture();
+  const sailMap = sailTexture(COLOR_SCHEMES.classic);
   const discMap = discTexture();
   const gauges = CockpitGauges.create();
 
@@ -547,7 +554,8 @@ export function buildUltralightModel(): UltralightModel {
   // --- Tail.
   const tail = new PartBin();
   tail.add(stabGeometry(), C.sail).add(finGeometry(), C.sail);
-  root.add(mesh(tail.merge(), tailMat, 'tail'));
+  const tailMesh = mesh(tail.merge(), tailMat, 'tail');
+  root.add(tailMesh);
   const elevator = mesh(new PartBin().add(elevatorGeometry(), C.trim).merge(), tailMat, 'elevator');
   elevator.position.set(0, TAIL_Y, ELEV_HINGE);
   const rudder = mesh(new PartBin().add(rudderGeometry(), C.trim).merge(), tailMat, 'rudder');
@@ -664,7 +672,7 @@ export function buildUltralightModel(): UltralightModel {
   engine.add(carb, C.cast, at(0.145, 0.78, 0.53));
   const filter = new CylinderGeometry(0.06, 0.06, 0.11, 16);
   filter.rotateZ(Math.PI / 2);
-  engine.add(filter, C.trim, at(0.245, 0.78, 0.53));
+  engine.add(filter, C.red, at(0.245, 0.78, 0.53));
   const filterCap = new CylinderGeometry(0.045, 0.045, 0.115, 12);
   filterCap.rotateZ(Math.PI / 2);
   engine.add(filterCap, C.alu, at(0.245, 0.78, 0.53));
@@ -687,7 +695,8 @@ export function buildUltralightModel(): UltralightModel {
   // --- Floats.
   const floats = new PartBin();
   for (const side of [-1, 1]) floatGeometry(floats, side);
-  root.add(mesh(floats.merge(), floatMat, 'floats'));
+  const floatsMesh = mesh(floats.merge(), floatMat, 'floats');
+  root.add(floatsMesh);
   // Water rudders: each steers on its post, and the post's hinge flips it up out of the water.
   const waterRudders: Object3D[] = [];
   const rudderHinges: Object3D[] = [];
@@ -707,14 +716,14 @@ export function buildUltralightModel(): UltralightModel {
 
   // --- Pilot, seat, tank and pod (non-metal; front faces only).
   const soft = new PartBin();
-  const limb = (a: Vector3, b: Vector3, r: number, color: number, sx = 1, sz = 1) => {
+  const limb = (a: Vector3, b: Vector3, r: number, color: number, sx = 1, sz = 1, tag?: string) => {
     const g = new CapsuleGeometry(r, Math.max(0.01, a.distanceTo(b)), 4, 10);
     g.scale(sx, 1, sz);
-    soft.add(g, color, alongMatrix(a, b));
+    soft.add(g, color, alongMatrix(a, b), tag);
   };
   const hips = v(0, -0.27, -0.76), shoulders = v(0, 0.15, -0.72);
-  limb(hips, shoulders, 0.14, C.jacket, 1.25, 0.78);
-  limb(shoulders, v(0, 0.3, -0.8), 0.05, C.jacket);
+  limb(hips, shoulders, 0.14, C.jacket, 1.25, 0.78, 'jacket');
+  limb(shoulders, v(0, 0.3, -0.8), 0.05, C.jacket, 1, 1, 'jacket');
   soft.add(new SphereGeometry(0.14, 20, 14), C.helmet, at(0, 0.4, -0.82));
   soft.add(new SphereGeometry(0.145, 20, 6, (3 * Math.PI) / 2 - 0.95, 1.9, 1.2, 0.55), C.visor, at(0, 0.4, -0.82));
   // (The legs, the arms, the pedals and the throttle lever move: pilotRig.ts.)
@@ -731,10 +740,11 @@ export function buildUltralightModel(): UltralightModel {
   soft.add(new BoxGeometry(0.44, 0.04, 0.46), C.seat, at(0, -0.39, -0.78));
   soft.add(new BoxGeometry(0.44, 0.62, 0.04), C.seat, at(0, -0.1, -0.57).multiply(new Matrix4().makeRotationX(0.1)));
   soft.add(new BoxGeometry(0.36, 0.28, 0.34), C.tank, at(0, -0.26, -0.12));
-  soft.add(new CylinderGeometry(0.03, 0.03, 0.03, 10), C.trim, at(0.1, -0.105, -0.12));
+  soft.add(new CylinderGeometry(0.03, 0.03, 0.03, 10), C.red, at(0.1, -0.105, -0.12));
   const podMatrix = at(POD_AT.x, POD_AT.y, POD_AT.z).multiply(new Matrix4().makeRotationX(POD_TILT));
   soft.add(new BoxGeometry(0.33, 0.13, 0.07), C.pod, podMatrix);
-  root.add(mesh(soft.merge(), softMat, 'pilot and seat'));
+  const softMesh = mesh(soft.merge(), softMat, 'pilot and seat');
+  root.add(softMesh);
 
   // The stick (and the right glove on it), pivoting at its base.
   const stick = new Group();
@@ -789,6 +799,20 @@ export function buildUltralightModel(): UltralightModel {
     },
     setWaterRudders(up) {
       for (const h of rudderHinges) h.rotation.x = WATER_RUDDER_UP * Math.min(1, Math.max(0, up));
+    },
+    setScheme(scheme) {
+      const canvas = sailMap?.image as HTMLCanvasElement | undefined;
+      if (sailMap && canvas) {
+        drawSail(canvas.getContext('2d')!, scheme);
+        sailMap.needsUpdate = true;
+      } else sailMat.color.set(scheme.sail);
+      paint(tailMesh.geometry, scheme.sail);
+      paint(elevator.geometry, scheme.trim);
+      paint(rudder.geometry, scheme.trim);
+      paint(blades.geometry, scheme.trim, 'trim');
+      paint(floatsMesh.geometry, scheme.floats);
+      paint(softMesh.geometry, scheme.jacket, 'jacket');
+      pilot.setJacket(scheme.jacket);
     },
     updateInstruments(dt, state, units, live) {
       gauges?.update(dt, state, units, live);

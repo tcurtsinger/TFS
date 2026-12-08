@@ -62,6 +62,11 @@
 .menu .seg { display: inline-flex; margin-left: 8px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; overflow: hidden; }
 .menu .seg button { font: 600 14px/1 var(--ui-font); padding: 7px 12px; border: 0; background: transparent; color: #cbd5e1; cursor: pointer; }
 .menu .seg button[aria-pressed="true"] { background: #e5edf5; color: #0f172a; }
+/* Aircraft colours: each button shows its scheme's trim, floats and jacket. */
+.menu [data-colors] button { white-space: nowrap; }
+.menu .seg .chips { display: inline-flex; gap: 3px; margin-right: 7px; vertical-align: -1px; }
+.menu .seg .chips i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4); }
+.menu .seg button[aria-pressed="true"] .chips i { box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.45); }
 .menu .pad { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #cbd5e1; }
 .menu .pad i { width: 9px; height: 9px; border-radius: 50%; background: #64748b; display: inline-block; }
 .menu .pad.ok i { background: #4ade80; }

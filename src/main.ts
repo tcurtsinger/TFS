@@ -11,6 +11,7 @@ import { Spray } from './effects/spray';
 import { AircraftShadow } from './effects/shadow';
 import { ThermalClouds } from './effects/clouds';
 import { Wake } from './effects/wake';
+import { Boats } from './world/boats';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -47,6 +48,13 @@ const weather = new LakeWeather(world, settings);
 world.setWeather(weather);
 onSettingsChange((s) => weather.configure(s));
 const activities = new Activities(scene, world, aircraft, weather);
+// Boats on the lakes: steering by the water as it is, rafts bows into the wind, fewer in a gale.
+const boats = new Boats(world, world.detailBounds, {
+  lakes: world.lakes, start: START, windFromDeg: settings.windFromDeg, windSpeedKt: settings.windSpeedKt,
+});
+boats.setEnvironment(world.envMap);
+world.addBoats(boats);
+onSettingsChange((s) => boats.setWind(s.windFromDeg, s.windSpeedKt));
 // Aerial photos or painted ground, from the pause screen.
 world.setGroundLook(settings.ground);
 world.setTrees(settings.trees);
@@ -91,7 +99,7 @@ scene.add(wake.object);
 // Cumulus over the stronger thermals (they show where the lift is).
 const clouds = new ThermalClouds(weather);
 scene.add(clouds.object);
-if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio, tfsClouds: clouds, tfsWake: wake });
+if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio, tfsClouds: clouds, tfsWake: wake, tfsBoats: boats });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
 let paused = true;
@@ -141,7 +149,17 @@ startLoop({
     clouds.update(dt, ctx.cameraRig.camera.position);
     audio.update(ctx.aircraft, frozen, dt);
     spray.update(dt, ctx.aircraft, ctx.world, frozen);
-    wake.update(dt, ctx.aircraft, ctx.world, frozen);
+    {
+      // Boats keep clear of the landing lane in use and of the aircraft on the water.
+      const s = ctx.aircraft.state, p = s.position;
+      const onWater = s.onGround && !s.crashed && ctx.world.waterLevelAt(p.x, p.z) !== null;
+      boats.update(frozen ? 0 : dt, ctx.cameraRig.camera.position, {
+        aircraft: onWater ? { x: p.x, z: p.z } : null,
+        lane: activities.active?.overlay.landing ?? null,
+      });
+    }
+    wake.others = boats.trails;
+    wake.update(dt, ctx.aircraft, ctx.world, frozen, ctx.cameraRig.camera.position);
     spray.setView(renderer.getDrawingBufferSize(bufferSize).y, ctx.cameraRig.camera.fov);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
     renderer.render(ctx.scene, ctx.cameraRig.camera);

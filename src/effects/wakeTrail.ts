@@ -67,6 +67,13 @@ export interface WakeSample {
   touchdowns: readonly { x: number; z: number; sinkRate: number }[];
 }
 
+export interface WakeOptions {
+  /** A new foam drop at most this often, s. */
+  every?: number;
+  /** Gentle rings while drifting (the aircraft's floats); off for boats. */
+  driftRings?: boolean;
+}
+
 export class WakeTrail {
   /** Oldest first. */
   readonly drops: WakeDrop[] = [];
@@ -78,6 +85,13 @@ export class WakeTrail {
   private run = 0;
   private lastX = Number.NaN;
   private lastZ = Number.NaN;
+  private readonly every: number;
+  private readonly driftRings: boolean;
+
+  constructor(options: WakeOptions = {}) {
+    this.every = options.every ?? EMIT_EVERY;
+    this.driftRings = options.driftRings ?? true;
+  }
 
   update(dt: number, s: WakeSample): void {
     if (Math.hypot(s.x - this.lastX, s.z - this.lastZ) > JUMP) this.clear();
@@ -88,8 +102,8 @@ export class WakeTrail {
 
     const speed = Math.hypot(s.vx, s.vz);
     if (s.onWater && s.level !== null && speed > MIN_SPEED) {
-      if (t - this.lastDrop >= EMIT_EVERY) {
-        if (t - this.lastDrop > 0.5) this.run++;
+      if (t - this.lastDrop >= this.every) {
+        if (t - this.lastDrop > this.every + 0.4) this.run++;
         this.drops.push({
           x: s.sternX, z: s.sternZ, y: s.level, dirX: s.vx / speed, dirZ: s.vz / speed, speed, born: t,
           strength: Math.min(1, (speed - MIN_SPEED) / 5), run: this.run,
@@ -97,7 +111,7 @@ export class WakeTrail {
         this.lastDrop = t;
       }
     }
-    if (s.onWater && s.level !== null && speed < DRIFT_SPEED && t - this.lastRing >= RING_EVERY) {
+    if (this.driftRings && s.onWater && s.level !== null && speed < DRIFT_SPEED && t - this.lastRing >= RING_EVERY) {
       this.rings.push({ x: s.x, z: s.z, y: s.level, born: t, strength: 0.35 });
       this.lastRing = t;
     }

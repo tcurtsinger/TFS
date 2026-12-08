@@ -46,7 +46,6 @@ const GAMEPAD: [string, string][] = [
 ];
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const KN_TO_MPH = MPH_PER_MPS / KNOTS_PER_MPS;
-/** Two-way choice buttons: on / off. */
 const hexColor = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 /** One button per colour scheme, each showing its trim, floats and jacket. */
 const schemeButtons = Object.entries(COLOR_SCHEMES)
@@ -55,6 +54,7 @@ const schemeButtons = Object.entries(COLOR_SCHEMES)
     return `<button data-v="${id}"><span class="chips" aria-hidden="true">${chips}</span>${s.name}</button>`;
   })
   .join('');
+/** Two-way choice buttons: on / off. */
 const onOff = (key: string) => `<span class="seg" data-${key}><button data-v="on">on</button><button data-v="off">off</button></span>`;
 
 /** The tabs under the buttons: what to fly, the weather, the keys, the settings. */

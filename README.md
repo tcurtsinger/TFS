@@ -148,11 +148,13 @@ About 56 boats are on the lakes (`src/world/boats.ts`).
 
 ## Marinas
 Each marina's docks are traced from the aerial photos (`src/world/marinaDocks.ts`, built in
-`src/world/docks.ts`): covered and open slips with boats in most of them (sailboats at Austin Yacht
-Club), walkways, gangways up the bank, and a windsock on the shore that swings and fills with the
-wind. They were traced with the lake at ~667 ft; with it full, the gangways run on up to the new
-shore. Decks are solid: the floats or a wingtip
-hitting one crash with its name, and every landing lane the challenges can pick keeps 30 m clear.
+`src/world/docks.ts`): covered and open slips, walkways, gangways up the bank, and a windsock on the
+shore that swings and fills with the wind. They were traced with the lake at ~667 ft; with it full,
+the gangways run on up to the new shore.
+- **Boats in the slips:** about two slips in three hold a boat, about 735 in all.
+  - Power marinas mix bass, ski and wake boats, pontoons and cabin cruisers, the bigger boats more often in the bigger slips. Austin Yacht Club has sailboats with their sails furled under coloured covers (`src/world/boatModels.ts`).
+  - Within 1.5 km of the camera they are those models, one instanced mesh per kind per marina. Farther off, each marina's boats are simple boxes in one mesh.
+- **Solid:** the decks are solid. The floats or a wingtip hitting one crash with its name, and every landing lane the challenges can pick keeps 30 m clear.
 
 ## Data
 Elevation: USGS 3DEP 1 m lidar DEM, TX Central B1 2017 (detailed area), via The National Map; AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM (surroundings). Public domain.

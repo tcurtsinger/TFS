@@ -9,13 +9,13 @@
  * lake moves them with it.
  */
 import {
-  Color, DoubleSide, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Euler, ShaderChunk, Vector3,
+  Color, Group, InstancedMesh, Matrix4, Quaternion, Euler, Vector3, type MeshStandardMaterial,
   type BufferGeometry, type Texture,
 } from 'three';
 import { geoToWorld } from '../core/geo';
 import { LANDMARKS, landmark } from '../core/landmarks';
 import { WakeTrail } from '../effects/wakeTrail';
-import { bassBoat, pontoonBoat, rope, skiBoat, skier, type BoatShape } from './boatModels';
+import { bassBoat, boatMaterial, pontoonBoat, rope, skiBoat, skier, type BoatShape } from './boatModels';
 import { BoatKind, Fleet, GoalPool, RAFT_CLEAR, RAFT_LANE_CLEAR, type Boat, type Home, type Traffic } from './boatPilot';
 import { LakeChart, type ChartRect, type Surface } from './lakeChart';
 
@@ -342,22 +342,6 @@ const smooth = (a: number, b: number, x: number) => {
   const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return k * k * (3 - 2 * k);
 };
-
-/** Standard (PBR), vertex-coloured; the parts marked `tint` take the boat's own colour. */
-function boatMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05, side: DoubleSide });
-  material.name = 'boats';
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float tint;')
-      .replace(
-        '#include <color_vertex>',
-        ShaderChunk.color_vertex.replace('vColor.rgb *= instanceColor.rgb;', 'vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, tint);'),
-      );
-  };
-  material.customProgramCacheKey = () => 'boats-v1';
-  return material;
-}
 
 /** For tests: the shapes, without a renderer. */
 export function boatShapes(): BufferGeometry[] {

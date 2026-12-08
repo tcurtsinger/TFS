@@ -2,7 +2,8 @@
  * Named places around Lake Travis for the map, the tour, landing challenges and scenery models.
  * Positions are from OpenStreetMap (© OpenStreetMap contributors, ODbL) via Nominatim, 2026-12-08.
  * Marina landing spots were picked on the baked water map: open Lake Travis water at the data's
- * level (644 ft), at least 60 m from shore, with the clear run ahead and behind noted.
+ * level (644 ft), at least 60 m from shore, with the clear run ahead and behind noted, and with
+ * every lane the landing picker can choose clear of the docks (world/marinaDocks.ts).
  * Refer to landmarks by `id`; names are for display.
  */
 import { geoToWorld } from './geo';
@@ -51,9 +52,9 @@ const LIST: Landmark[] = [
     landing: { lat: 30.37674, lon: -97.98608, heading: 60 },
   },
   {
-    // 600 m ahead, 890 m behind.
+    // 1,030 m ahead, 250 m behind: the bay north of the docks, which fill the channel.
     id: 'hurst-harbor', name: 'Hurst Harbor Marina', kind: 'marina', lat: 30.37688, lon: -97.96297,
-    landing: { lat: 30.38013, lon: -97.96339, heading: 200 },
+    landing: { lat: 30.38265, lon: -97.96255, heading: 55 },
   },
   {
     // 600 m ahead, 1,500 m behind.
@@ -66,9 +67,9 @@ const LIST: Landmark[] = [
     landing: { lat: 30.42616, lon: -97.91605, heading: 145 },
   },
   {
-    // 1,200 m ahead, 1,500 m behind.
+    // 1,590 m ahead, 850 m behind, along the docks' north side.
     id: 'crosswater', name: 'Crosswater Yacht Club', kind: 'marina', lat: 30.38995, lon: -97.96639,
-    landing: { lat: 30.39193, lon: -97.96722, heading: 65 },
+    landing: { lat: 30.39462, lon: -97.96693, heading: 80 },
   },
 ];
 

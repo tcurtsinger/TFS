@@ -1,7 +1,7 @@
 import { Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'three';
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
-import { PlaceholderWorld } from './world/placeholderWorld';
+import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { PlaceholderAircraft } from './aircraft/placeholderAircraft';
 import { PlaceholderInput } from './input/placeholderInput';
 import { PlaceholderCamera } from './camera/placeholderCamera';
@@ -18,7 +18,7 @@ renderer.toneMapping = ACESFilmicToneMapping;
 app.appendChild(renderer.domElement);
 
 const scene = new Scene();
-const world = new PlaceholderWorld(scene);
+const world = await LakeTravisWorld.load(scene, renderer);
 const aircraft = new PlaceholderAircraft(world);
 scene.add(aircraft.object3d);
 
@@ -30,6 +30,8 @@ const ctx: GameContext = {
   cameraRig: new PlaceholderCamera(),
   hud: new PlaceholderHud(hudRoot),
 };
+// Dev builds only: reach the game from the browser console (window.tfs) to inspect or debug.
+if (import.meta.env.DEV) Object.assign(window, { tfs: { ...ctx, renderer } });
 
 function resize() {
   const w = window.innerWidth;

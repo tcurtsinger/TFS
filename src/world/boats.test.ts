@@ -80,15 +80,19 @@ describe('boats on the lakes', async () => {
       // Boats in the lane when the landing starts leave it (they'd be in the way by touchdown).
       for (let k = 0; k < 1500; k++) bs.update(0.1, { x: lane.x, y: 0, z: lane.z } as never, traffic);
       expect(moving(bs).filter((b) => inLane(lane, b.x, b.z)).map((b) => b.kind), `${l.id}: boats still in the lane`).toEqual([]);
+      // Plain checks each step, the expect only on a miss: 180,000 expects per marina are slow.
       for (let k = 0; k < 1800; k++) {
         bs.update(0.1, { x: lane.x, y: 0, z: lane.z } as never, traffic);
         for (const b of outside) {
+          const close = Math.hypot(b.x - lane.x, b.z - lane.z) <= AIRCRAFT_ROOM - 1;
+          if (!inLane(lane, b.x, b.z) && !close) continue;
           expect(inLane(lane, b.x, b.z), `${l.id}: boat ${b.kind} in the lane`).toBe(false);
           expect(Math.hypot(b.x - lane.x, b.z - lane.z)).toBeGreaterThan(AIRCRAFT_ROOM - 1);
         }
       }
     }
-  });
+    // Five marinas, 330 simulated seconds each: ~2 s here, several times that on GitHub's runners.
+  }, 30_000);
 
   it('ties the rafts up in deep water, well clear of the start and every landing mark', () => {
     const bs = make();

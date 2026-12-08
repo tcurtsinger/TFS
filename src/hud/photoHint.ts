@@ -3,6 +3,7 @@
  * after each picture. Everything else in the HUD is hidden in photo mode (GameHud).
  */
 import type { GameInput } from '../input/gameInput';
+import { firstKey } from '../input/keyBindings';
 
 /** Seconds the hint stays before fading. */
 const SHOW_FOR = 4;
@@ -37,7 +38,9 @@ export class PhotoHint {
   private keys(): string {
     return this.input.gamepadName
       ? 'Photo mode · left stick moves · LT/RT down/up · right stick looks · A saves a picture · L3 or Menu goes back'
-      : 'Photo mode · WASD moves · Q/E down/up · Shift faster · drag to look · scroll to zoom · Enter saves a picture · H or Esc goes back';
+      : `Photo mode · ${firstKey('pitchForward')}${firstKey('rollLeft')}${firstKey('pitchBack')}${firstKey('rollRight')} moves · ` +
+          `${firstKey('rudderLeft')}/${firstKey('rudderRight')} down/up · Shift faster · drag to look · scroll to zoom · ` +
+          `Enter saves a picture · ${firstKey('photo')} or Esc goes back`;
   }
 
   private show(text: string): void {

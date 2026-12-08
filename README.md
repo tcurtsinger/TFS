@@ -24,6 +24,8 @@ Every push to `main` is published to GitHub Pages at https://tcurtsinger.github.
 | Photo mode | H (or the pause screen): flight frozen, display hidden; WASD/Q/E fly the camera, Shift faster, drag to look, wheel zooms, Enter saves a PNG, H or Esc goes back | L3; left stick, LT/RT, right stick, A saves |
 | Pause · Reset | Esc or P · Backspace | Menu · View |
 
+These are the default keys. To change a keyboard key, click it on the pause screen's Keys tab and press the new one: each action takes up to two keys. Esc always pauses. Shift, Enter and Space keep their photo-mode jobs.
+
 ## Things to fly
 Pick one on the start or pause screen; Reset (Backspace) starts it again.
 - **Free flight** from the main basin above Mansfield Dam.

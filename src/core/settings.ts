@@ -19,8 +19,11 @@ export interface Settings {
   vario: boolean;
   /** Cameras shake with stall buffet and water chop, and bob with g-load. */
   cameraShake: boolean;
-  /** Graphics quality: high, or low for older graphics cards and laptops (core/graphics.ts). */
-  graphics: GraphicsQuality;
+  /**
+   * Graphics quality: high, low for older graphics cards and laptops (core/graphics.ts), or auto:
+   * high until the frames run slow (core/autoGraphics.ts).
+   */
+  graphics: GraphicsQuality | 'auto';
   /** Ground look: aerial photos, or the painted colors (lighter on old graphics cards). */
   ground: 'photos' | 'painted';
   /** Trees where the photos show woods (off is lighter on old graphics cards). */
@@ -32,6 +35,8 @@ export interface Settings {
 }
 
 const KEY = 'tfs.settings.v1';
+/** Stored with the settings. 2: Graphics has auto (saves without it hold the old default, high). */
+const VERSION = 2;
 const DEFAULTS: Settings = {
   speedUnits: 'kn',
   invertPitch: false,
@@ -44,7 +49,7 @@ const DEFAULTS: Settings = {
   thermals: true,
   vario: false,
   cameraShake: true,
-  graphics: 'high',
+  graphics: 'auto',
   ground: 'photos',
   trees: true,
   buildings: true,
@@ -54,7 +59,12 @@ const DEFAULTS: Settings = {
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return sanitize({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) });
+    if (raw) {
+      const stored = JSON.parse(raw) as Partial<Settings> & { version?: number };
+      // Before auto, every save held graphics high, picked or not: those players get auto too.
+      if ((stored.version ?? 1) < 2 && stored.graphics === 'high') stored.graphics = 'auto';
+      return sanitize({ ...DEFAULTS, ...stored });
+    }
   } catch {
     // storage blocked or corrupt: fall back to defaults
   }
@@ -74,7 +84,7 @@ function sanitize(s: Settings): Settings {
     thermals: s.thermals !== false,
     vario: s.vario === true,
     cameraShake: s.cameraShake !== false,
-    graphics: s.graphics === 'low' ? 'low' : 'high',
+    graphics: s.graphics === 'high' || s.graphics === 'low' ? s.graphics : 'auto',
     ground: s.ground === 'painted' ? 'painted' : 'photos',
     trees: s.trees !== false,
     buildings: s.buildings !== false,
@@ -100,7 +110,7 @@ export function effectiveVolume(): number {
 /** Store the settings and tell listeners. Call after changing `settings`. */
 export function saveSettings(): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
+    localStorage.setItem(KEY, JSON.stringify({ ...settings, version: VERSION }));
   } catch {
     // storage blocked: settings last for this visit only
   }

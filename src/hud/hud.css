@@ -115,6 +115,13 @@
 .ghud .g-banner.on { display: flex; }
 .ghud .g-stall { top: calc(50% - 150px); background: rgba(225, 29, 72, 0.88); animation: g-pulse 0.6s ease-in-out infinite alternate; }
 @keyframes g-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+/* A passing note (HudNote), in the gap between the heading readout and the tapes. */
+.ghud .g-note {
+  position: absolute; left: 50%; top: 136px; transform: translateX(-50%); white-space: nowrap;
+  padding: 10px 22px; border-radius: 999px; background: rgba(15, 22, 32, 0.78); border: 1px solid rgba(255, 255, 255, 0.14);
+  font: 500 20px/1.2 var(--ui-font); color: #e5edf5; opacity: 0; transition: opacity 0.6s;
+}
+.ghud .g-note.on { opacity: 1; transition: opacity 0.15s; }
 
 /* ---- crash screen ---- */
 .crash { position: absolute; inset: 0; display: none; align-items: flex-end; justify-content: center; padding-bottom: 16vh; pointer-events: none; font-family: var(--ui-font); }

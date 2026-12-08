@@ -37,7 +37,10 @@ Pick one on the start or pause screen; Reset (Backspace) starts it again.
 Best times and scores stay in the browser, and so does the **flight log** on the Fly tab: time aloft, distance flown, landings on the water and the softest one, for this flight and all flights.
 
 The pause screen also sets the weather: pick a preset (calm morning, breezy afternoon, gusty front), or set the wind, turbulence, thermals and variometer one by one. Its Settings tab has a **HUD size** (small for big monitors, large for small laptops), and
-**Graphics**: high, or low for older graphics cards and laptops. Low draws one pixel per CSS pixel
+**Graphics**: auto (the default), high, or low for older graphics cards and laptops. Auto draws
+at high until the frame rate in flight stays under 45 fps for 5 s (after the first 10 s of flying),
+then drops to low once, says so, and starts at low on later visits; picking a level forgets that
+(`src/core/autoGraphics.ts`). Low draws one pixel per CSS pixel
 on high-density screens, keeps the 0.5 m photos by the water only within 500 m, draws plainer
 tree crowns (80 triangles, no leaf clumps), and shortens the trees' range to 1.5 km and the
 buildings' to 2 km (`src/core/graphics.ts`).

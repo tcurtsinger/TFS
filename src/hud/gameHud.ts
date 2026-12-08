@@ -14,6 +14,7 @@ import { GlassHud } from './glassHud';
 import { MovingMap } from './movingMap';
 import { PauseMenu } from './pauseMenu';
 import { PhotoHint } from './photoHint';
+import { HudNote } from './hudNote';
 
 export class GameHud implements Hud {
   private readonly display: GlassHud;
@@ -23,6 +24,7 @@ export class GameHud implements Hud {
   readonly map: MovingMap;
   private readonly menu: PauseMenu;
   private readonly photoHint: PhotoHint;
+  private readonly passing: HudNote;
 
   constructor(
     private readonly root: HTMLElement,
@@ -40,6 +42,12 @@ export class GameHud implements Hud {
     this.crash = new CrashScreen(root, aircraft, input);
     this.menu = new PauseMenu(root, input, activities);
     this.photoHint = new PhotoHint(root, input);
+    this.passing = new HudNote(this.display.frame);
+  }
+
+  /** Tell the player something in passing, in flight (it fades after a few seconds). */
+  note(text: string): void {
+    this.passing.show(text);
   }
 
   /** Tell the player a photo-mode picture was saved. */

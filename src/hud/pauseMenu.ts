@@ -4,6 +4,7 @@
  */
 import { KNOTS_PER_MPS, MPH_PER_MPS } from '../core/geo';
 import { saveSettings, settings } from '../core/settings';
+import { forgetAutoLow, graphicsFor } from '../core/autoGraphics';
 import { applyPreset, matchingPreset, WEATHER_PRESETS } from '../core/weatherPresets';
 import type { Activities } from '../activities/activities';
 import { formatDistance } from '../activities/activity';
@@ -129,7 +130,7 @@ export class PauseMenu {
               <span class="lbl">Speed</span><span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span>
               <span class="lbl">Pitch</span><span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span>
               <span class="lbl">HUD size</span><span class="row"><span class="seg" data-hud-size><button data-v="small">small</button><button data-v="normal">normal</button><button data-v="large">large</button></span><span class="note">small for big monitors, large for small laptops</span></span>
-              <span class="lbl">Graphics</span><span class="row"><span class="seg" data-graphics><button data-v="high">high</button><button data-v="low">low</button></span><span class="note">low is smoother on older graphics cards and laptops</span></span>
+              <span class="lbl">Graphics</span><span class="row"><span class="seg" data-graphics><button data-v="auto">auto</button><button data-v="high">high</button><button data-v="low">low</button></span><span class="note" data-graphics-note></span></span>
               <span class="lbl">Ground</span><span class="row"><span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span><span class="note">painted colors are lighter on old graphics cards</span></span>
               <span class="lbl">Trees</span><span class="row">${onOff('trees')}<span class="note">heavy on old graphics cards</span></span>
               <span class="lbl">Buildings</span><span class="row">${onOff('buildings')}<span class="note">from OpenStreetMap: © OpenStreetMap contributors</span></span>
@@ -157,7 +158,9 @@ export class PauseMenu {
     });
     this.q('[data-graphics]').addEventListener('click', (e) => {
       const v = (e.target as HTMLElement).dataset.v;
-      if (v === 'high' || v === 'low') {
+      if ((v === 'auto' || v === 'high' || v === 'low') && v !== settings.graphics) {
+        // Any change forgets an automatic drop: auto starts over at high.
+        forgetAutoLow();
         settings.graphics = v;
         this.saveAndSync();
       }
@@ -316,6 +319,7 @@ export class PauseMenu {
     this.q('[data-eyebrow]').textContent = start ? 'Lake Travis · Texas' : 'Lake Travis Ultralight';
     this.q('[data-title]').textContent = start ? 'Lake Travis Ultralight' : 'Paused';
     this.fillLede();
+    this.graphicsNote();
     const go = this.q<HTMLButtonElement>('[data-go]');
     go.textContent = start ? 'Start flying' : 'Resume';
     this.q('[data-reset]').style.display = start ? 'none' : '';
@@ -471,6 +475,7 @@ export class PauseMenu {
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.v === 'inverted') === settings.invertPitch));
     }
     this.pressed('[data-graphics]', settings.graphics);
+    this.graphicsNote();
     this.pressed('[data-ground]', settings.ground);
     this.pressed('[data-trees]', settings.trees ? 'on' : 'off');
     this.pressed('[data-buildings]', settings.buildings ? 'on' : 'off');
@@ -492,6 +497,16 @@ export class PauseMenu {
     this.pressed('[data-wx-thermals]', settings.thermals ? 'on' : 'off');
     this.pressed('[data-wx-vario]', settings.vario ? 'on' : 'off');
     this.pressed('[data-shake]', settings.cameraShake ? 'on' : 'off');
+  }
+
+  /** What auto is on now (it can drop to low in flight, so this is refreshed on each pause). */
+  private graphicsNote(): void {
+    this.q('[data-graphics-note]').textContent =
+      settings.graphics !== 'auto'
+        ? 'low is smoother on older graphics cards and laptops'
+        : graphicsFor('auto') === 'low'
+          ? 'on low now: the frames ran slow on high'
+          : 'high, and low if the frames run slow';
   }
 
   /** Wire an on/off pair of buttons to a boolean setting. */

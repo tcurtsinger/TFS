@@ -45,6 +45,8 @@ const IXX = U.inertia.pitch; // body x
 const IYY = U.inertia.yaw; // body y
 const IZZ = U.inertia.roll; // body z
 const DISC_AREA = Math.PI * (U.engine.propDiameter / 2) ** 2;
+/** Seconds for the water rudders to swing up or down. */
+const RUDDER_SWING = 1.2;
 
 // Scratch objects (no allocation in the physics step).
 const _qInv = new Quaternion();
@@ -124,6 +126,8 @@ export class FloatUltralight implements Aircraft {
   private prevPropAngle = 0;
   /** The last step's inputs, which the model's control surfaces show. */
   private readonly inputs = { pitch: 0, roll: 0, yaw: 0 };
+  /** The water rudders, 0 down to 1 up: they flip up once airborne and down again on the water. */
+  private ruddersUp = 1;
 
   constructor(world: World, options: FloatUltralightOptions = {}) {
     this.assists = options.assists ?? true;
@@ -160,6 +164,7 @@ export class FloatUltralight implements Aircraft {
     s.onGround = false;
     for (const c of this.contacts) c.wet = false;
     this.airborne = true;
+    this.ruddersUp = 1;
     this.sinceContact = 0;
     this.wind.set(0, 0, 0);
     this.matchWindOnNextStep = true;
@@ -185,6 +190,7 @@ export class FloatUltralight implements Aircraft {
     s.onGround = false;
     for (const c of this.contacts) c.wet = false;
     this.airborne = airborneAltitude !== undefined;
+    this.ruddersUp = this.airborne ? 1 : 0;
     this.sinceContact = 0;
     this.wind.set(0, 0, 0);
     this.prevPos.copy(s.position);
@@ -207,6 +213,9 @@ export class FloatUltralight implements Aircraft {
     this.inputs.pitch = pitchIn;
     this.inputs.roll = rollIn;
     this.inputs.yaw = yawIn;
+    // The pilot pulls the water rudders up after take-off and lets them down on the water (~1.2 s).
+    const up = this.airborne ? 1 : 0;
+    this.ruddersUp += Math.max(-dt / RUDDER_SWING, Math.min(dt / RUDDER_SWING, up - this.ruddersUp));
 
     // --- Air-relative velocity in body axes -------------------------------------------------
     _qInv.copy(s.quaternion).invert();
@@ -354,7 +363,8 @@ export class FloatUltralight implements Aircraft {
     let d = this.propAngle - this.prevPropAngle;
     if (d < 0) d += Math.PI * 2;
     this.model.setPropeller(this.prevPropAngle + d * alpha, this.state.rpm / U.engine.maxRpm);
-    this.model.setControls(this.inputs.pitch, this.inputs.roll, this.inputs.yaw);
+    this.model.setControls(this.inputs.pitch, this.inputs.roll, this.inputs.yaw, this.state.throttle);
+    this.model.setWaterRudders(this.ruddersUp);
   }
 
   /** Upwash at the left wingtip minus the right (body-up component of the wind), m/s. */

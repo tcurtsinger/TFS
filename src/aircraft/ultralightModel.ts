@@ -20,6 +20,7 @@ import type { AircraftState } from '../core/contracts';
 import { CockpitGauges, GAUGES_ASPECT, type SpeedUnits } from './cockpitGauges';
 import { surfaceAngles } from './controlSurfaces';
 import { PartBin, alongMatrix, at, cap, grid, tube } from './modelParts';
+import { PilotRig } from './pilotRig';
 
 export interface UltralightModel {
   root: Group;
@@ -32,11 +33,18 @@ export interface UltralightModel {
     waterRudders: Object3D[];
     stick: Object3D;
     prop: Object3D;
+    /** The pilot's arms and lower legs, the pedals and the throttle lever. */
+    pilot: PilotRig;
   };
   /** angle: blade rotation, rad. speed: 0..1 of max rpm (blurs the blades into a disc). */
   setPropeller(angle: number, speed: number): void;
-  /** The pilot's inputs (each −1..1, as Controls) move the surfaces and the stick. */
-  setControls(pitch: number, roll: number, yaw: number): void;
+  /**
+   * The pilot's inputs (each −1..1, as Controls; throttle 0..1) move the surfaces, the stick and the
+   * pilot's hands on it, the pedals and the throttle lever.
+   */
+  setControls(pitch: number, roll: number, yaw: number, throttle?: number): void;
+  /** The water rudders, 0 down in the water to 1 flipped up out of it. */
+  setWaterRudders(up: number): void;
   /** Redraw the pod's gauges (often when `live`, i.e. seen from the cockpit; rarely otherwise). */
   updateInstruments(dt: number, state: AircraftState, units: SpeedUnits, live: boolean): void;
   /** Reflections for the metal, gelcoat and windscreen (the sky's environment map). */
@@ -65,6 +73,10 @@ const REAR_SPAR = 0.7;
 const PROP_AT = new Vector3(0, 0.75, 0.84);
 const PROP_R = 0.75;
 const STICK_BASE = new Vector3(0, -0.43, -1.1);
+/** The glove on the stick's grip, in the stick's frame (it pivots at STICK_BASE). */
+const GRIP = new Vector3(0.02, 0.36, -0.02);
+/** Water rudders flipped up swing back this far about their hinge, rad. */
+const WATER_RUDDER_UP = -2.0;
 /** The pod sits 22° below the pilot's line of sight (above the HUD's engine strip), facing the eyes. */
 const POD_AT = new Vector3(0, 0.118, -1.475);
 const POD_TILT = -0.38;
@@ -97,6 +109,7 @@ const C = {
   seat: 0x2b2d31,
   tank: 0xe6e0cf,
   pod: 0x2a2c30,
+  strap: 0x1f2226,
 } as const;
 
 // ---- Airfoil: a flat-bottomed double-surface section, ~9% thick, closed trailing edge ----------
@@ -675,15 +688,21 @@ export function buildUltralightModel(): UltralightModel {
   const floats = new PartBin();
   for (const side of [-1, 1]) floatGeometry(floats, side);
   root.add(mesh(floats.merge(), floatMat, 'floats'));
+  // Water rudders: each steers on its post, and the post's hinge flips it up out of the water.
   const waterRudders: Object3D[] = [];
+  const rudderHinges: Object3D[] = [];
   for (const side of [-1, 1]) {
     const bin = new PartBin();
     bin.add(new BoxGeometry(0.012, 0.3, 0.13), C.alu, at(0, -0.16, 0.07));
     bin.add(new CylinderGeometry(0.012, 0.012, 0.12, 8), C.fitting, at(0, 0, 0));
     const r = mesh(bin.merge(), metalMat, 'water rudder');
-    r.position.set(side * FLOAT_X, floatDeck(STERN) - 0.08, STERN + 0.02);
-    root.add(r);
+    const hinge = new Group();
+    hinge.name = 'water rudder hinge';
+    hinge.position.set(side * FLOAT_X, floatDeck(STERN) - 0.08, STERN + 0.02);
+    hinge.add(r);
+    root.add(hinge);
     waterRudders.push(r);
+    rudderHinges.push(hinge);
   }
 
   // --- Pilot, seat, tank and pod (non-metal; front faces only).
@@ -693,28 +712,21 @@ export function buildUltralightModel(): UltralightModel {
     g.scale(sx, 1, sz);
     soft.add(g, color, alongMatrix(a, b));
   };
-  const ball = (p: Vector3, r: number, color: number) => soft.add(new SphereGeometry(r, 12, 8), color, at(p.x, p.y, p.z));
   const hips = v(0, -0.27, -0.76), shoulders = v(0, 0.15, -0.72);
   limb(hips, shoulders, 0.14, C.jacket, 1.25, 0.78);
   limb(shoulders, v(0, 0.3, -0.8), 0.05, C.jacket);
   soft.add(new SphereGeometry(0.14, 20, 14), C.helmet, at(0, 0.4, -0.82));
   soft.add(new SphereGeometry(0.145, 20, 6, (3 * Math.PI) / 2 - 0.95, 1.9, 1.2, 0.55), C.visor, at(0, 0.4, -0.82));
+  // (The legs, the arms, the pedals and the throttle lever move: pilotRig.ts.)
+  // Harness: shoulder straps from the seat back over the shoulders down the chest, and a lap belt.
   for (const s of [-1, 1]) {
-    // Legs out to the rudder pedals.
-    const hip = v(s * 0.1, -0.3, -0.8), knee = v(s * 0.14, -0.13, -1.22), ankle = v(s * 0.15, -0.35, -1.6);
-    limb(hip, knee, 0.075, C.pants);
-    limb(knee, ankle, 0.06, C.pants);
-    limb(ankle, v(s * 0.15, -0.3, -1.78), 0.055, C.boot, 1, 0.8);
-    soft.add(new BoxGeometry(0.1, 0.16, 0.03), C.black, at(s * 0.15, -0.36, -1.74));
+    const back = v(s * 0.1, 0.2, -0.6), over = v(s * 0.1, 0.24, -0.7), chest = v(s * 0.1, 0.12, -0.85), lap = v(s * 0.09, -0.2, -0.9);
+    limb(back, over, 0.016, C.strap);
+    limb(over, chest, 0.016, C.strap);
+    limb(chest, lap, 0.016, C.strap);
+    limb(v(s * 0.2, -0.24, -0.78), v(s * 0.05, -0.21, -0.9), 0.018, C.strap);
   }
-  // Arms: the right hand on the stick (it rides with the stick), the left on the throttle.
-  const rShoulder = v(0.2, 0.11, -0.72), rElbow = v(0.23, -0.11, -0.9), rWrist = v(0.05, -0.08, -1.1);
-  limb(rShoulder, rElbow, 0.05, C.jacket);
-  limb(rElbow, rWrist, 0.045, C.jacket);
-  const lShoulder = v(-0.2, 0.11, -0.72), lElbow = v(-0.26, -0.12, -0.88), lHand = v(-0.31, -0.17, -0.99);
-  limb(lShoulder, lElbow, 0.05, C.jacket);
-  limb(lElbow, lHand, 0.045, C.jacket);
-  ball(lHand, 0.05, C.glove);
+  soft.add(new BoxGeometry(0.08, 0.06, 0.02), C.alu, at(0, -0.21, -0.905));
   // Seat sling, fuel tank behind it, the instrument pod.
   soft.add(new BoxGeometry(0.44, 0.04, 0.46), C.seat, at(0, -0.39, -0.78));
   soft.add(new BoxGeometry(0.44, 0.62, 0.04), C.seat, at(0, -0.1, -0.57).multiply(new Matrix4().makeRotationX(0.1)));
@@ -731,9 +743,13 @@ export function buildUltralightModel(): UltralightModel {
   const stickBin = new PartBin();
   tube(stickBin, v(0, 0, 0), v(0, 0.34, -0.02), 0.012, C.alu);
   stickBin.add(new CapsuleGeometry(0.02, 0.07, 4, 8), C.black, at(0, 0.37, -0.02));
-  stickBin.add(new SphereGeometry(0.05, 12, 8), C.glove, at(0.02, 0.36, -0.02));
+  stickBin.add(new SphereGeometry(0.05, 12, 8), C.glove, at(GRIP.x, GRIP.y, GRIP.z));
   stick.add(mesh(stickBin.merge(), softMat, 'stick'));
   root.add(stick);
+  // The pilot's arms reaching the stick and throttle, shins on the pedals, the throttle lever.
+  const pilot = new PilotRig(softMat, GRIP.clone().add(STICK_BASE));
+  root.add(pilot.mesh);
+  const grip = new Vector3();
 
   // Gauges on the pod's face, and the windscreen ahead of it.
   const face = mesh(new PlaneGeometry(0.3, 0.3 / GAUGES_ASPECT), gaugeMat, 'gauges');
@@ -754,13 +770,13 @@ export function buildUltralightModel(): UltralightModel {
   const angles = surfaceAngles(0, 0, 0);
   return {
     root,
-    parts: { aileronLeft: ailerons[0], aileronRight: ailerons[1], elevator, rudder, waterRudders, stick, prop },
+    parts: { aileronLeft: ailerons[0], aileronRight: ailerons[1], elevator, rudder, waterRudders, stick, prop, pilot },
     setPropeller(angle, speed) {
       prop.rotation.z = angle;
       blades.visible = speed <= 0.4;
       disc.visible = speed > 0.25;
     },
-    setControls(pitch, roll, yaw) {
+    setControls(pitch, roll, yaw, throttle = 0) {
       surfaceAngles(pitch, roll, yaw, angles);
       ailerons[0].rotation.x = angles.aileronLeft;
       ailerons[1].rotation.x = angles.aileronRight;
@@ -768,6 +784,11 @@ export function buildUltralightModel(): UltralightModel {
       rudder.rotation.y = angles.rudder;
       for (const r of waterRudders) r.rotation.y = angles.waterRudder;
       stick.rotation.set(angles.stickPitch, 0, -angles.stickRoll);
+      stick.updateMatrix();
+      pilot.pose(grip.copy(GRIP).applyMatrix4(stick.matrix), throttle, yaw);
+    },
+    setWaterRudders(up) {
+      for (const h of rudderHinges) h.rotation.x = WATER_RUDDER_UP * Math.min(1, Math.max(0, up));
     },
     updateInstruments(dt, state, units, live) {
       gauges?.update(dt, state, units, live);

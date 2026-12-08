@@ -192,6 +192,50 @@ describe('trees by graphics level', () => {
   });
 });
 
+describe('trees on the real crowns of the sharp squares', () => {
+  // One 1 km tile of woods (4 m pixels) in 256 m sharp squares of 768 pixels (the 33 cm photos):
+  // 4 x 4 squares to the tile, each with lone crowns on a lawn every 32 m.
+  const px = 256;
+  const woods = new Uint8Array(px * px * 4);
+  for (let k = 0; k < px * px; k++) woods.set([...WOODS, 255], k * 4);
+  const sharpPx = 768, m = 256 / sharpPx;
+  const crowns = new Uint8Array(sharpPx * sharpPx * 4);
+  for (let j = 0; j < sharpPx; j++) {
+    for (let i = 0; i < sharpPx; i++) {
+      const x = ((i + 0.5) * m) % 32, z = ((j + 0.5) * m) % 32;
+      crowns.set([...(Math.hypot(x - 16, z - 16) < 4 ? WOODS : LAWN), 255], (j * sharpPx + i) * 4);
+    }
+  }
+  const tiles = Array.from({ length: 16 }, (_, q) => Math.floor(q / 4) * 4 + (q % 4));
+  const photos = {
+    meta: {
+      core: { minX: 0, minZ: 0, tiles: { size: 1024, px, nx: 1, nz: 1 } },
+      sharp: { size: 256, px: sharpPx, nx: 4, nz: 4, tiles },
+    },
+    tilePixels: () => woods,
+    overviewPixels: () => null,
+    sharp: { pixels: () => crowns },
+  } as unknown as GroundPhotos;
+  const camera = { x: 500, y: 300, z: 500 } as never;
+
+  it('builds a tile again once, when all 16 of its squares have their crowns, and stands trees on them', () => {
+    const t = new Trees(photos, land, GRAPHICS.high.trees);
+    const blocks = (t as unknown as { blocks: Map<number, { mesh: InstancedMesh; trees: number; sharp?: number }> }).blocks;
+    const meshes = new Set<InstancedMesh>();
+    for (let k = 0; k < 80; k++) {
+      t.update(camera);
+      const b = blocks.get(0);
+      if (b) meshes.add(b.mesh);
+    }
+    const block = blocks.get(0)!;
+    expect(block.sharp).toBe(0xffff);
+    // Built on the spots first, then once on the crowns (not once for each square).
+    expect(meshes.size).toBe(2);
+    // One tree a crown: 8 x 8 crowns in each of the 16 squares.
+    expect(block.trees).toBe(16 * 64);
+  });
+});
+
 describe('the far layer', () => {
   it('places fewer, bigger crowns from the 8 m overview, keeping the woods about as full', () => {
     const near = placeTrees(tile(() => WOODS), land);

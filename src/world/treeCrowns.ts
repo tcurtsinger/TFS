@@ -27,6 +27,17 @@ export interface CrownInput {
   size: number;
   seed: number;
   canopy?: CanopyLimits;
+  /**
+   * Crowns already standing next to the square (each array x, z, r, ...: world m), from its
+   * neighbours' `crowns`: the new ones keep clear of them, so crowns pack across the squares' edges
+   * as inside them.
+   */
+  fixed?: readonly ArrayLike<number>[];
+}
+
+/** The trees on a square's crowns, and the crowns themselves (x, z, r: world m) for its neighbours. */
+export interface CrownSet extends TreeSet {
+  crowns: Float32Array;
 }
 
 let scratch: {
@@ -37,7 +48,7 @@ let scratch: {
 const KEY_STEPS = 256;
 
 /** Trees standing on the crowns in a photo square, in rank order (TreeSet). */
-export function findCrowns(input: CrownInput, world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>): TreeSet {
+export function findCrowns(input: CrownInput, world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>): CrownSet {
   const steps = crownSteps(input, world);
   for (;;) {
     const s = steps.next();
@@ -52,7 +63,7 @@ export function findCrowns(input: CrownInput, world: Pick<World, 'heightAt' | 'w
  */
 export function* crownSteps(
   input: CrownInput, world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>,
-): Generator<void, TreeSet, void> {
+): Generator<void, CrownSet, void> {
   const { pixels, px, x0, z0, size, seed } = input;
   const limits = input.canopy ?? USGS_CANOPY;
   const m = size / px;
@@ -119,6 +130,27 @@ export function* crownSteps(
   // lowers it round itself.
   room.fill(Infinity);
   const near = stencil(cell);
+  // Two crowns stand at least SPACING x their radii's sum apart: past SPACING x (r + CROWN_MAX) a
+  // crown of radius r crowds none. (i, j) may be off the square (a neighbour's crown).
+  const claim = (i: number, j: number, r: number) => {
+    const reach = SPACING * (r + CROWN_MAX);
+    for (let s = 0; s < near.d.length && near.d[s] < reach; s++) {
+      const ii = i + near.di[s], jj = j + near.dj[s];
+      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+      const qq = jj * n + ii;
+      const fits = near.d[s] / SPACING - r;
+      if (fits < room[qq]) room[qq] = fits;
+    }
+  };
+  // The neighbours' crowns stand on the same 1 m grid (the squares' corners are whole cells apart).
+  const margin = SPACING * 2 * CROWN_MAX + cell;
+  for (const fixed of input.fixed ?? []) {
+    for (let k = 0; k + 2 < fixed.length; k += 3) {
+      const fx = fixed[k] - x0, fz = fixed[k + 1] - z0;
+      if (fx < -margin || fz < -margin || fx > n * cell + margin || fz > n * cell + margin) continue;
+      claim(Math.round(fx / cell - 0.5), Math.round(fz / cell - 0.5), fixed[k + 2]);
+    }
+  }
   const cx: number[] = [], cz: number[] = [], cr: number[] = [];
   for (let c = 0; c < count; c++) {
     const q = order[c];
@@ -128,16 +160,7 @@ export function* crownSteps(
     cx.push((i + 0.5) * cell);
     cz.push((j + 0.5) * cell);
     cr.push(r);
-    // Two crowns stand at least SPACING x their radii's sum apart: past SPACING x (r + CROWN_MAX)
-    // this one crowds none.
-    const reach = SPACING * (r + CROWN_MAX);
-    for (let s = 0; s < near.d.length && near.d[s] < reach; s++) {
-      const ii = i + near.di[s], jj = j + near.dj[s];
-      if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
-      const qq = jj * n + ii;
-      const fits = near.d[s] / SPACING - r;
-      if (fits < room[qq]) room[qq] = fits;
-    }
+    claim(i, j, r);
   }
 
   // Trees: on the land (not water, not a roof or a dock), coloured by the canopy round the crown.
@@ -161,7 +184,9 @@ export function* crownSteps(
   const rank = Array.from({ length: total }, (_, k) => k).sort((a, b) => ranks[a] - ranks[b]);
   const data = new Float32Array(total * TREE_STRIDE);
   rank.forEach((k, slot) => data.set(found.slice(k * TREE_STRIDE, (k + 1) * TREE_STRIDE), slot * TREE_STRIDE));
-  return { count: total, data };
+  const crowns = new Float32Array(cx.length * 3);
+  for (let k = 0; k < cx.length; k++) crowns.set([x0 + cx[k], z0 + cz[k], cr[k]], 3 * k);
+  return { count: total, data, crowns };
 }
 
 let stencilCache: { cell: number; di: Int16Array; dj: Int16Array; d: Float32Array } | null = null;

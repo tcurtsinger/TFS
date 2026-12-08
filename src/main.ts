@@ -8,6 +8,7 @@ import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
 import { FlightAudio } from './audio/flightAudio';
 import { Spray } from './effects/spray';
+import { ThermalClouds } from './effects/clouds';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -68,7 +69,10 @@ const audio = new FlightAudio();
 const spray = new Spray();
 const bufferSize = new Vector2();
 scene.add(spray.object);
-if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio });
+// Cumulus over the stronger thermals (they show where the lift is).
+const clouds = new ThermalClouds(weather);
+scene.add(clouds.object);
+if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio, tfsClouds: clouds });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
 let paused = true;
@@ -100,6 +104,7 @@ startLoop({
     activities.update(dt, paused);
     ctx.cameraRig.update(dt, ctx.aircraft, paused);
     ctx.world.update(dt, ctx.cameraRig.camera);
+    clouds.update(dt, ctx.cameraRig.camera.position);
     audio.update(ctx.aircraft, paused, dt);
     spray.update(dt, ctx.aircraft, ctx.world, paused);
     spray.setView(renderer.getDrawingBufferSize(bufferSize).y, ctx.cameraRig.camera.fov);

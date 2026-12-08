@@ -395,6 +395,26 @@ export class GroundPhotos {
     return { pixels: ctx.getImageData(0, 0, px, px).data, px };
   }
 
+  /**
+   * The ring photo's pixels (32 m) over a square of `size` m from (x0, z0), as RGBA with row 0 at the
+   * north edge; pixels off the photo have alpha 0. Null where there's no canvas (tests).
+   */
+  ringPixels(x0: number, z0: number, size: number): { pixels: Uint8ClampedArray; px: number } | null {
+    if (typeof OffscreenCanvas === 'undefined') return null;
+    const { minX, minZ, maxX, maxZ, width } = this.meta.ring;
+    const m = (maxX - minX) / width;
+    const px = Math.round(size / m);
+    const ctx = new OffscreenCanvas(px, px).getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    // Only the part on the photo (a canvas drawn from off an image is left clear there).
+    const ax = Math.max(x0, minX), az = Math.max(z0, minZ), bx = Math.min(x0 + size, maxX), bz = Math.min(z0 + size, maxZ);
+    if (bx > ax && bz > az) {
+      const sx = Math.round((ax - minX) / m), sz = Math.round((az - minZ) / m), w = Math.round((bx - ax) / m), h = Math.round((bz - az) / m);
+      ctx.drawImage(this.ring.image as ImageBitmap, sx, sz, w, h, Math.round((ax - x0) / m), Math.round((az - z0) / m), w, h);
+    }
+    return { pixels: ctx.getImageData(0, 0, px, px).data, px };
+  }
+
   /** Detail tiles in use (for checks). */
   get loadedTiles(): number {
     return this.detail.loaded;

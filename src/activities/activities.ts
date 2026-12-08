@@ -1,0 +1,78 @@
+/**
+ * The activity being flown: free flight (none), the scenic tour, or a landing challenge.
+ * Picking one goes through the reset action, so the throttle and trim reset with the aircraft.
+ */
+import type { Scene } from 'three';
+import type { Aircraft, World } from '../core/contracts';
+import { LANDMARKS } from '../core/landmarks';
+import type { Activity, ActivityStatus } from './activity';
+import { bestLandingText, LandingChallenge } from './landingChallenge';
+import { bestTourText, ScenicTour } from './tour';
+
+export interface ActivityChoice {
+  /** 'free', 'tour' or 'landing:<marina id>'. */
+  id: string;
+  label: string;
+  /** Personal best, for the menu. */
+  best?: string;
+}
+
+export class Activities {
+  private current: Activity | null = null;
+
+  constructor(
+    private readonly scene: Scene,
+    private readonly world: World,
+    private readonly aircraft: Aircraft,
+  ) {}
+
+  get id(): string {
+    return this.current?.id ?? 'free';
+  }
+
+  get active(): Activity | null {
+    return this.current;
+  }
+
+  /** What can be picked on the start and pause screens. */
+  choices(): ActivityChoice[] {
+    const list: ActivityChoice[] = [
+      { id: 'free', label: 'Free flight' },
+      { id: 'tour', label: 'Scenic tour', best: bestTourText() },
+    ];
+    for (const l of LANDMARKS) {
+      if (l.landingAt) list.push({ id: `landing:${l.id}`, label: `Land at ${l.name}`, best: bestLandingText(l.id) });
+    }
+    return list;
+  }
+
+  /** Switch activity (its markers appear now; the aircraft moves on the next restart()). */
+  select(id: string): void {
+    if (id === this.id) return;
+    this.current?.dispose();
+    this.current = null;
+    if (id === 'tour') this.current = new ScenicTour(this.scene, this.world);
+    else if (id.startsWith('landing:')) this.current = new LandingChallenge(this.scene, this.world, id.slice('landing:'.length));
+  }
+
+  /** The next marina's challenge after the current one (wraps), for "Next marina". */
+  nextLandingId(): string {
+    const ids = this.choices().filter((c) => c.id.startsWith('landing:')).map((c) => c.id);
+    const i = ids.indexOf(this.id);
+    return ids[(i + 1) % ids.length];
+  }
+
+  /** Back to the start of the activity (or the default start in free flight). */
+  restart(): void {
+    this.aircraft.reset(this.world, this.current?.start);
+    this.current?.begin();
+  }
+
+  update(dt: number, paused: boolean): void {
+    this.current?.update(dt, this.aircraft, paused);
+  }
+
+  status(): ActivityStatus | null {
+    return this.current?.status() ?? null;
+  }
+}

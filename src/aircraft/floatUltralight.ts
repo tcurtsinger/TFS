@@ -11,7 +11,7 @@
  *    omega = (q, -r, -p); torque = (M, -N, -L).
  */
 import { Quaternion, Vector3, Euler } from 'three';
-import type { Aircraft, AircraftEvent, AircraftState, Controls, Weather, World } from '../core/contracts';
+import type { Aircraft, AircraftEvent, AircraftState, Controls, StartSpot, Weather, World } from '../core/contracts';
 import { ULTRALIGHT as U, AIR_DENSITY, GRAVITY } from './ultralightConfig';
 import { dragCoefficient, groundEffectFactor, liftCoefficient, stallFactor } from './aero';
 import { buildUltralightModel, type UltralightModel } from './ultralightModel';
@@ -138,12 +138,12 @@ export class FloatUltralight implements Aircraft {
   }
 
   /** Put the aircraft in trimmed flight at the start point. */
-  reset(world: World): void {
+  reset(world: World, start: StartSpot = START): void {
     const s = this.state;
-    const alpha = this.trimAlpha(START.airspeed);
-    s.position.set(START.x, START.altitudeMSL, START.z);
-    s.quaternion.setFromEuler(new Euler(alpha, -START.heading, 0, 'YXZ'));
-    s.velocity.set(0, 0, -START.airspeed).applyAxisAngle(new Vector3(0, 1, 0), -START.heading);
+    const alpha = this.trimAlpha(start.airspeed);
+    s.position.set(start.x, start.altitudeMSL, start.z);
+    s.quaternion.setFromEuler(new Euler(alpha, -start.heading, 0, 'YXZ'));
+    s.velocity.set(0, 0, -start.airspeed).applyAxisAngle(new Vector3(0, 1, 0), -start.heading);
     this.omega.set(0, 0, 0);
     s.throttle = START.throttle;
     s.rpm = U.engine.idleRpm + (U.engine.maxRpm - U.engine.idleRpm) * START.throttle;

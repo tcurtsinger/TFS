@@ -6,7 +6,8 @@ import { LakeTravisWorld } from './world/lakeTravisWorld';
 import { FloatUltralight, START } from './aircraft/floatUltralight';
 import { LakeWeather } from './weather/lakeWeather';
 import { onSettingsChange, settings } from './core/settings';
-import { GRAPHICS } from './core/graphics';
+import { GRAPHICS, type GraphicsQuality } from './core/graphics';
+import { FrameWatch, graphicsFor, rememberAutoLow } from './core/autoGraphics';
 import { FlightAudio } from './audio/flightAudio';
 import { Spray } from './effects/spray';
 import { AircraftShadow } from './effects/shadow';
@@ -24,7 +25,10 @@ const app = document.getElementById('app')!;
 const hudRoot = document.getElementById('hud')!;
 
 const renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, GRAPHICS[settings.graphics].maxPixelRatio));
+// The level drawn at: the one picked in Settings, or auto's (high until the frames run slow).
+let graphics: GraphicsQuality = graphicsFor(settings.graphics);
+const pixelRatio = () => Math.min(window.devicePixelRatio, GRAPHICS[graphics].maxPixelRatio);
+renderer.setPixelRatio(pixelRatio());
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
 app.appendChild(renderer.domElement);
@@ -32,7 +36,7 @@ app.appendChild(renderer.domElement);
 const scene = new Scene();
 loadingProgress(null, 'Loading the lake…');
 const world = await LakeTravisWorld.load(scene, renderer, {
-  preloadAt: START, onProgress: loadingProgress, graphics: settings.graphics,
+  preloadAt: START, onProgress: loadingProgress, graphics,
 }).catch((err: unknown) => {
   loadingFailed(err);
   throw err;
@@ -62,14 +66,18 @@ onSettingsChange((s) => boats.setWind(s.windFromDeg, s.windSpeedKt));
 world.setGroundLook(settings.ground);
 world.setTrees(settings.trees);
 world.setBuildings(settings.buildings);
-let graphics = settings.graphics;
+// Watches the frame rate in flight while auto is on high.
+const frameWatch = new FrameWatch();
+function setGraphics(level: GraphicsQuality): void {
+  if (level === graphics) return;
+  graphics = level;
+  world.setGraphics(level);
+  renderer.setPixelRatio(pixelRatio());
+  resize();
+  frameWatch.reset();
+}
 onSettingsChange((s) => {
-  if (s.graphics !== graphics) {
-    graphics = s.graphics;
-    world.setGraphics(graphics);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, GRAPHICS[graphics].maxPixelRatio));
-    resize();
-  }
+  setGraphics(graphicsFor(s.graphics));
   world.setGroundLook(s.ground);
   world.setTrees(s.trees);
   world.setBuildings(s.buildings);
@@ -141,6 +149,12 @@ startLoop({
     if (a.reset) activities.restart();
     if (a.cycleCamera) ctx.cameraRig.cycle();
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
+    // Auto: drop to low, once, when flying runs slow on high (remembered for the next visit).
+    if (settings.graphics === 'auto' && graphics === 'high' && frameWatch.frame(dt, !paused && !photo && !document.hidden)) {
+      rememberAutoLow();
+      setGraphics('low');
+      hud.note('Graphics set to low: the frames ran slow · Settings can change it');
+    }
   },
   step(dt) {
     if (paused || photo) return;

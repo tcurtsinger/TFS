@@ -23,6 +23,7 @@ import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
 import { Buildings, loadBuildingData, type BuildingData } from './buildings';
 import type { Boats } from './boats';
+import { GRAPHICS, type GraphicsQuality } from '../core/graphics';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
@@ -34,6 +35,8 @@ export interface WorldLoadOptions {
   preloadAt?: { x: number; z: number };
   /** Loading progress, 0..1, with a line saying what is loading. */
   onProgress?: (fraction: number, label: string) => void;
+  /** Graphics quality to start with (low loads no sharp photos); setGraphics changes it. */
+  graphics?: GraphicsQuality;
 }
 
 export class LakeTravisWorld implements World {
@@ -64,6 +67,7 @@ export class LakeTravisWorld implements World {
   static async load(scene: Scene, renderer: WebGLRenderer, options: WorldLoadOptions = {}): Promise<LakeTravisWorld> {
     const base = options.baseUrl ?? import.meta.env.BASE_URL;
     const report = options.onProgress ?? (() => {});
+    const level = GRAPHICS[options.graphics ?? 'high'];
     // Terrain ~3 MB, overview and ring photos ~2 MB, then the photos around the start.
     let terrainDone = 0, photosDone = 0;
     const show = () => report(0.5 * terrainDone + 0.35 * photosDone, terrainDone ? 'Loading aerial photos…' : 'Loading the lake…');
@@ -71,7 +75,7 @@ export class LakeTravisWorld implements World {
     const [terrain, photos, buildings] = await Promise.all([
       loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
       // The sharp photos when downloaded (npm run fetch:imagery), else the committed ones.
-      GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show())).catch((err: unknown) => {
+      GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show()), level.sharpPhotos).catch((err: unknown) => {
         console.warn('Aerial photos unavailable, painting the ground instead:', err);
         return null;
       }),
@@ -86,7 +90,7 @@ export class LakeTravisWorld implements World {
       await photos.preload(at, (f) => report(0.85 + 0.15 * f, 'Loading aerial photos…'));
     }
     report(1, 'Ready');
-    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings);
+    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings, options.graphics ?? 'high');
   }
 
   private constructor(
@@ -95,7 +99,9 @@ export class LakeTravisWorld implements World {
     private readonly terrain: Terrain,
     private readonly photos: GroundPhotos | null,
     buildingData: BuildingData | null,
+    graphics: GraphicsQuality,
   ) {
+    const level = GRAPHICS[graphics];
     const { meta, core, ring } = terrain;
     this.root.name = 'world';
     this.lakes = meta.lakes;
@@ -124,9 +130,9 @@ export class LakeTravisWorld implements World {
     this.docks = new Docks(MARINA_DOCKS, travis.level, terrain);
     this.root.add(this.docks.group);
     // Before the trees: they keep off anything structureAt names, roofs included.
-    this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos) : null;
+    this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos, level.buildingRadius) : null;
     if (this.buildings) this.root.add(this.buildings.group);
-    this.trees = photos ? new Trees(photos, this) : null;
+    this.trees = photos ? new Trees(photos, this, level.trees) : null;
     if (this.trees) this.root.add(this.trees.group);
     scene.add(this.root);
   }
@@ -182,6 +188,17 @@ export class LakeTravisWorld implements World {
   setGroundLook(look: 'photos' | 'painted'): void {
     this.ground.setPhotos(look === 'photos');
     this.buildings?.setPhotos(look === 'photos');
+  }
+
+  /**
+   * Graphics quality (core/graphics.ts): the sharp photos, and the trees' and buildings' detail
+   * and range. (The picture's pixel ratio is the renderer's: main.ts.)
+   */
+  setGraphics(quality: GraphicsQuality): void {
+    const level = GRAPHICS[quality];
+    this.photos?.setSharp(level.sharpPhotos);
+    this.trees?.setLevel(level.trees);
+    this.buildings?.setRange(level.buildingRadius);
   }
 
   /** Show or hide the trees (they stop updating while hidden). */

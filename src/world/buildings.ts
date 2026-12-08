@@ -8,7 +8,7 @@
  * palette of the local stone, stucco and brick, with rows of windows a storey apart.
  *
  * One merged mesh per 1 km photo tile, built near the camera a few milliseconds a frame; past
- * RADIUS − FADE buildings sink into the ground, so tiles come and go unseen. They are solid through
+ * the range − FADE buildings sink into the ground, so tiles come and go unseen. They are solid through
  * a 32 m grid of footprints (heightAt, nameAt), which the world adds to its own.
  */
 import {
@@ -18,9 +18,12 @@ import { decodeTile, Kind, Roof, type BuildingIndex, type Footprint } from './bu
 import { centroid, edgeDistance, inside, maxInset, offsetRing, selfIntersects, signedArea } from './footprint';
 import { GROUND_PHOTO_GLSL, photoLightGlsl, photoUniforms } from './photoShader';
 import type { GroundPhotos } from './photos';
+import { GRAPHICS } from '../core/graphics';
 
-/** Buildings are drawn within this distance of the camera (flat), sinking away over the last FADE m. */
-const RADIUS = 3_000;
+/**
+ * Buildings are drawn within the graphics level's range of the camera (flat, core/graphics.ts),
+ * sinking away over the last FADE m.
+ */
 const FADE = 700;
 /** Mesh building per frame, ms. */
 const BUILD_MS = 3;
@@ -274,6 +277,9 @@ export class Buildings {
   private building: { tile: number; next: number; builder: TileBuilder } | null = null;
   private readonly material: MeshLambertMaterial;
   private readonly photosOn: { value: number };
+  /** Where sinking starts and ends (m): the range − FADE, and the range. */
+  private readonly range: { value: Vector2 };
+  private radius = 0;
   private readonly hasPhotos: boolean;
   /** The photo tile grid the buildings are grouped on. */
   private readonly tiles: BuildingIndex['grid'];
@@ -283,6 +289,7 @@ export class Buildings {
     ground: Ground,
     travisLevel: number,
     photos: GroundPhotos | null,
+    radius = GRAPHICS.high.buildingRadius,
   ) {
     this.group.name = 'buildings';
     const { grid, tiles } = data.index;
@@ -298,8 +305,15 @@ export class Buildings {
       return out;
     });
     this.grid = buildGrid(this.all, grid.minX, grid.minZ, Math.ceil((grid.nx * grid.size) / CELL), Math.ceil((grid.nz * grid.size) / CELL));
-    ({ material: this.material, usePhotos: this.photosOn } = buildingMaterial(photos));
+    ({ material: this.material, usePhotos: this.photosOn, range: this.range } = buildingMaterial(photos));
     this.hasPhotos = photos !== null;
+    this.setRange(radius);
+  }
+
+  /** How far out buildings are drawn, m (by graphics level, core/graphics.ts). */
+  setRange(radius: number): void {
+    this.radius = radius;
+    this.range.value.set(radius - FADE, radius);
   }
 
   /** Roofs from the aerial photos, or the painted roof colors (follows the ground's look). */
@@ -334,8 +348,9 @@ export class Buildings {
   /** Build meshes toward the camera (BUILD_MS a frame) and drop far ones: call once per frame. */
   update(camera: Vector3): void {
     const { minX, minZ, size, nx, nz } = this.tiles;
+    const radius = this.radius;
     for (const [tile, m] of this.meshes) {
-      if (Math.hypot(m.cx - camera.x, m.cz - camera.z) > RADIUS + size) {
+      if (Math.hypot(m.cx - camera.x, m.cz - camera.z) > radius + size) {
         this.group.remove(m.mesh);
         m.mesh.geometry.dispose();
         this.meshes.delete(tile);
@@ -346,15 +361,15 @@ export class Buildings {
       if (!this.building) {
         // The nearest tile in range that has buildings and no mesh.
         let best = -1, bestD = Infinity;
-        const i0 = Math.max(0, Math.floor((camera.x - RADIUS - minX) / size)), i1 = Math.min(nx - 1, Math.floor((camera.x + RADIUS - minX) / size));
-        const j0 = Math.max(0, Math.floor((camera.z - RADIUS - minZ) / size)), j1 = Math.min(nz - 1, Math.floor((camera.z + RADIUS - minZ) / size));
+        const i0 = Math.max(0, Math.floor((camera.x - radius - minX) / size)), i1 = Math.min(nx - 1, Math.floor((camera.x + radius - minX) / size));
+        const j0 = Math.max(0, Math.floor((camera.z - radius - minZ) / size)), j1 = Math.min(nz - 1, Math.floor((camera.z + radius - minZ) / size));
         for (let j = j0; j <= j1; j++) {
           for (let i = i0; i <= i1; i++) {
             const t = j * nx + i;
             if (this.meshes.has(t) || !this.byTile[t].length) continue;
             const x = minX + i * size, z = minZ + j * size;
             const d = Math.hypot(Math.max(x - camera.x, 0, camera.x - x - size), Math.max(z - camera.z, 0, camera.z - z - size));
-            if (d < RADIUS && d < bestD) (best = t), (bestD = d);
+            if (d < radius && d < bestD) (best = t), (bestD = d);
           }
         }
         if (best < 0) return;
@@ -412,12 +427,13 @@ function buildGrid(all: Building[], minX: number, minZ: number, nx: number, nz: 
 /**
  * Lambert, with the roofs' color from the aerial photo under them, shown and lit as the ground
  * shows it (vertex color where there's no photo), and the walls' from the vertex color; past
- * RADIUS − FADE, buildings sink into the ground.
+ * the range − FADE, buildings sink into the ground (`range`: where that starts and ends, m).
  */
-function buildingMaterial(photos: GroundPhotos | null): { material: MeshLambertMaterial; usePhotos: { value: number } } {
+function buildingMaterial(photos: GroundPhotos | null): { material: MeshLambertMaterial; usePhotos: { value: number }; range: { value: Vector2 } } {
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.name = 'buildings';
-  const uniforms = { ...photoUniforms(photos), buildingRange: { value: new Vector2(RADIUS - FADE, RADIUS) } };
+  const range = { value: new Vector2() };
+  const uniforms = { ...photoUniforms(photos), buildingRange: range };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -466,7 +482,7 @@ function buildingMaterial(photos: GroundPhotos | null): { material: MeshLambertM
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
   };
   material.customProgramCacheKey = () => (photos ? 'buildings-photos-v2' : 'buildings-v1');
-  return { material, usePhotos: uniforms.usePhotos };
+  return { material, usePhotos: uniforms.usePhotos, range };
 }
 
 function hash(a: number, b: number): number {

@@ -3,6 +3,7 @@ import { decodeTile, encodeTile, Kind, Roof, type BuildingIndex, type Footprint 
 import { Buildings, roofHeightAt, standBuilding, type Ground } from './buildings';
 import { wound } from './footprint';
 import type { ImageryMeta } from './photos';
+import { GRAPHICS } from '../core/graphics';
 
 type Fs = { readFileSync(path: URL, enc?: string): Uint8Array | string };
 
@@ -78,6 +79,32 @@ describe('Buildings', () => {
     expect(bs.heightAt(107, 105)).toBeGreaterThan(230 + 2.4);
     expect(bs.heightAt(120, 105)).toBe(-Infinity);
     bs.dispose();
+  });
+});
+
+describe('buildings by graphics level', () => {
+  it('builds out to the range, and drops or adds tiles when it changes', () => {
+    // A house in each of four 1 km tiles in a row; the camera over the first, so the others are
+    // 0.9, 1.9 and 2.9 km off.
+    const grid = { minX: 0, minZ: 0, size: 1024, nx: 4, nz: 1 };
+    const parts = [0, 1, 2, 3].map((i) => encodeTile([house(i * 1024 + 300, 300)], i * 1024, 0));
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    const tiles: [number, number][] = [];
+    parts.reduce((at, p) => (bytes.set(p, at), tiles.push([at, 1]), at + p.length), 0);
+    const index: BuildingIndex = { version: 1, credit: '', grid, file: '', tiles };
+    const camera = { x: 100, y: 400, z: 500 } as never;
+    const shown = (bs: Buildings) => {
+      for (let k = 0; k < 8; k++) bs.update(camera);
+      return bs.group.children.length;
+    };
+    expect(shown(new Buildings({ index, bytes }, ground, LEVEL, null, GRAPHICS.high.buildingRadius))).toBe(4);
+    const bs = new Buildings({ index, bytes }, ground, LEVEL, null, GRAPHICS.low.buildingRadius);
+    expect(shown(bs)).toBe(3);
+    // A tile goes once its middle is a tile past the range.
+    bs.setRange(1_000);
+    expect(shown(bs)).toBe(2);
+    bs.setRange(GRAPHICS.high.buildingRadius);
+    expect(shown(bs)).toBe(4);
   });
 });
 

@@ -23,9 +23,13 @@ const NO_SHARP = (() => {
   return { array, index };
 })();
 
+/** The stand-in index's size: one square, so a lookup never reads past it. */
+const ONE_SQUARE = new Vector2(1, 1);
+
 /** The uniforms `GROUND_PHOTO_GLSL` reads (add them to the shader when there are photos). */
 export function photoUniforms(photos: GroundPhotos | null) {
   const m = photos?.meta;
+  const sharpCount = m?.sharp ? new Vector2(m.sharp.nx, m.sharp.nz) : ONE_SQUARE;
   return {
     usePhotos: { value: photos ? 1 : 0 },
     photoRelief: { value: PHOTO_RELIEF },
@@ -34,11 +38,12 @@ export function photoUniforms(photos: GroundPhotos | null) {
     photoRing: { value: photos?.ring ?? null },
     photoTiles: { value: photos?.detail.array ?? null },
     photoIndex: { value: photos?.detail.index ?? null },
-    // The sharp squares near the water (an empty index, so none, with the older photos).
-    photoSharp: { value: photos?.sharp?.array ?? NO_SHARP.array },
-    photoSharpIndex: { value: photos?.sharp?.index ?? NO_SHARP.index },
+    // The sharp squares near the water: an empty index, so none, with the older photos or while
+    // they are turned off (the low graphics setting). Read each frame, so they follow GroundPhotos.setSharp.
+    photoSharp: { get value() { return photos?.sharp?.array ?? NO_SHARP.array; } },
+    photoSharpIndex: { get value() { return photos?.sharp?.index ?? NO_SHARP.index; } },
     photoSharpSize: { value: m?.sharp?.size ?? 1 },
-    photoSharpCount: { value: m?.sharp ? new Vector2(m.sharp.nx, m.sharp.nz) : new Vector2(1, 1) },
+    photoSharpCount: { get value() { return photos?.sharp ? sharpCount : ONE_SQUARE; } },
     // minX, minZ, width, depth (meters) of the detailed area and of the ring.
     photoCore: { value: m ? new Vector4(m.core.minX, m.core.minZ, m.core.maxX - m.core.minX, m.core.maxZ - m.core.minZ) : new Vector4() },
     photoRingRect: { value: m ? new Vector4(m.ring.minX, m.ring.minZ, m.ring.maxX - m.ring.minX, m.ring.maxZ - m.ring.minZ) : new Vector4() },

@@ -12,6 +12,7 @@ import type { Weather, World } from '../core/contracts';
 import { loadTerrain, type LakeMeta, type Terrain, type TerrainGrid } from './terrainData';
 import { TerrainChunks, type Rect } from './terrainChunks';
 import { Water } from './water';
+import type { GustField } from '../weather/lakeWeather';
 import { Sky } from './sky';
 import { terrainMaterial, type TerrainMaterial } from './terrainMaterial';
 import { GroundPhotos } from './photos';
@@ -52,7 +53,7 @@ export class LakeTravisWorld implements World {
   readonly docks: Docks;
   /** Houses and buildings from OpenStreetMap, solid while shown (null if they didn't load). */
   readonly buildings: Buildings | null;
-  private weather: Pick<Weather, 'windAt'> | null = null;
+  private weather: (Pick<Weather, 'windAt'> & { gustField?(out?: GustField): GustField }) | null = null;
   /** Boats on the lakes, solid (null until they're launched). */
   private boats: Boats | null = null;
 
@@ -115,7 +116,7 @@ export class LakeTravisWorld implements World {
     this.coreChunks.group.name = 'terrain (detail)';
     this.ringChunks.group.name = 'terrain (surroundings)';
 
-    this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap);
+    this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap, this.detailBounds);
     this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
     const travis = meta.lakes.find((l) => l.name === 'Lake Travis');
     if (!travis) throw new Error('terrain: no Lake Travis');
@@ -161,8 +162,8 @@ export class LakeTravisWorld implements World {
     this.root.add(boats.group);
   }
 
-  /** The weather the windsocks follow. */
-  setWeather(weather: Pick<Weather, 'windAt'>): void {
+  /** The weather the windsocks follow and the lake shows. */
+  setWeather(weather: Pick<Weather, 'windAt'> & { gustField?(out?: GustField): GustField }): void {
     this.weather = weather;
   }
 
@@ -202,7 +203,7 @@ export class LakeTravisWorld implements World {
     if (this.trees?.group.visible) this.trees.update(camera.position);
     if (this.buildings?.group.visible) this.buildings.update(camera.position);
     this.sky.update(camera.position);
-    this.water.update(dt);
+    this.water.update(dt, this.weather, this);
     this.docks.update(dt, this.weather);
     this.coreChunks.update(camera);
     this.ringChunks.update(camera);

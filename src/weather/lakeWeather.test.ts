@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { World } from '../core/contracts';
-import { LakeWeather, type WeatherOptions } from './lakeWeather';
+import { LakeWeather, gustAlong, type WeatherOptions } from './lakeWeather';
 
 const KT = 1.943844;
 
@@ -116,3 +116,26 @@ describe('LakeWeather', () => {
     }
   });
 });
+
+describe('the gusts the lake shows', () => {
+  it('gives the water the same gust windAt blows 10 m over it', () => {
+    const w = new LakeWeather(world, { ...still, windFromDeg: 340, windSpeedKt: 18, turbulence: 'strong' });
+    for (let k = 0; k < 600; k++) w.step(1 / 60);
+    const f = w.gustField();
+    expect(f.speed10 * KT).toBeCloseTo(18, 5);
+    expect(f.time).toBeCloseTo(10, 5);
+    expect(f.sigma).toBeCloseTo(0.32 * f.speed10, 5);
+    for (const [x, z] of [[-500, 0], [-2_345, 1_234], [-9_000, -4_500]]) {
+      const y = 196 + 10;
+      const out = w.windAt(x, y, z, v());
+      // The along-wind gust is the wind's excess along the flow over the mean.
+      const along = out.x * f.towardX + out.z * f.towardZ - f.speed10;
+      expect(along).toBeCloseTo(f.sigma * gustAlong(x, y, z, f.towardX, f.towardZ, f.speed10, f.time, 160), 6);
+    }
+  });
+
+  it('has no gusts with turbulence off', () => {
+    expect(new LakeWeather(world, { ...still, windSpeedKt: 8 }).gustField().sigma).toBe(0);
+  });
+});
+

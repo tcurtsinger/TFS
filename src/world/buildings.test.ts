@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeTile, encodeTile, Kind, Roof, type BuildingIndex, type Footprint } from './buildingData';
-import { Buildings, roofHeightAt, standBuilding, type Ground } from './buildings';
+import { Buildings, PITCH, roofHeightAt, roofOf, standBuilding, type Ground } from './buildings';
 import { wound } from './footprint';
 import type { ImageryMeta } from './photos';
 import { GRAPHICS } from '../core/graphics';
@@ -19,26 +19,38 @@ const house = (x: number, z: number, w = 14, d = 10, over: Partial<Footprint> = 
 });
 
 describe('standBuilding', () => {
-  it('stands a house on its lowest ground, roof top at its measured height, hipped', () => {
+  it('stands a house on its lowest ground, roof top at its measured height, hipped to a ridge', () => {
     const b = standBuilding(house(100, 100, 14, 10, { height: 8 }), ground, LEVEL, 1)!;
     expect(b.base).toBeCloseTo(230 - 0.5);
-    expect(b.top).not.toBeNull();
-    // A 10 m wide house hips in nearly 5 m; ridge at 230 + 8.
-    expect(b.inset).toBeCloseTo(4.8);
-    expect(b.eaves + b.inset * 0.42).toBeCloseTo(238);
+    // The roof is worked out when first needed.
+    expect(b.inset).toBeNaN();
+    const roof = roofOf(b)!;
+    // A 10 m wide house hips in 5 m, up to a ridge (no flat top); ridge at 230 + 8.
+    expect(b.inset).toBeCloseTo(5);
+    expect(roof.tops).toEqual([]);
+    expect(b.eaves + b.inset * PITCH).toBeCloseTo(238);
     expect(b.house).toBe(true);
+  });
+
+  it('gives a house with no measured height a storey or two of walls under its roof', () => {
+    const one = standBuilding(house(100, 100, 14, 10), ground, LEVEL, 1)!;
+    roofOf(one);
+    expect([3, 5.9].map((w) => +(230 + w).toFixed(1))).toContain(+one.eaves.toFixed(1));
+    // Room for a row of windows: the eaves a storey up.
+    expect(one.eaves - 230).toBeGreaterThanOrEqual(2.7);
   });
 
   it('keeps the eaves above the highest ground on a slope', () => {
     const slope: Ground = { heightAt: (x) => 230 + (x - 100) * 0.5, waterLevelAt: () => null };
     const b = standBuilding(house(100, 100, 14, 10, { height: 5 }), slope, LEVEL, 1)!;
-    expect(b.eaves).toBeGreaterThanOrEqual(237 + 2.4);
+    roofOf(b);
+    expect(b.eaves).toBeGreaterThanOrEqual(237 + 2.7);
     expect(b.base).toBeCloseTo(229.5);
   });
 
   it('gives big buildings and tagged ones flat roofs, and names them', () => {
-    expect(standBuilding(house(100, 100, 50, 40, { kind: Kind.Unknown }), ground, LEVEL, 1)!.top).toBeNull();
-    expect(standBuilding(house(100, 100, 14, 10, { roof: Roof.Flat }), ground, LEVEL, 1)!.top).toBeNull();
+    expect(roofOf(standBuilding(house(100, 100, 50, 40, { kind: Kind.Unknown }), ground, LEVEL, 1)!)).toBeNull();
+    expect(roofOf(standBuilding(house(100, 100, 14, 10, { roof: Roof.Flat }), ground, LEVEL, 1)!)).toBeNull();
     expect(standBuilding(house(100, 100, 30, 20, { kind: Kind.Unknown }), ground, LEVEL, 1)!.house).toBe(false);
   });
 

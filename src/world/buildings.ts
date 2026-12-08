@@ -15,7 +15,9 @@ import {
   BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Vector3,
 } from 'three';
 import { decodeTile, Kind, Roof, type BuildingIndex, type Footprint } from './buildingData';
-import { centroid, edgeDistance, inside, maxInset, offsetRing, selfIntersects, signedArea } from './footprint';
+import {
+  centroid, edgeDistance, hipRoof, inside, maxInset, offsetRing, roofPieces, selfIntersects, signedArea, type HipRoof,
+} from './footprint';
 import { GROUND_PHOTO_GLSL, photoLightGlsl, photoUniforms } from './photoShader';
 import type { GroundPhotos } from './photos';
 import { GRAPHICS } from '../core/graphics';
@@ -29,14 +31,17 @@ const FADE = 700;
 const BUILD_MS = 3;
 /** Collision grid cell, m. */
 const CELL = 32;
-/** Roof pitch (rise over run): about 5 in 12, the usual here. */
-const PITCH = 0.42;
+/** Roof pitch (rise over run): 7 in 12, as on most houses round the lake. */
+export const PITCH = 0.58;
 /** A hip roof's slopes run at most this far in from the walls before the top goes flat, m. */
-const MAX_INSET = 7;
+const MAX_INSET = 10;
 /** Walls start this far under the lowest corner, so slopes don't show a gap. */
 const SINK = 0.5;
-/** Eaves stand at least this high over the highest corner, m. */
-const MIN_EAVES = 2.4;
+/** Eaves stand at least this high over the highest corner, m (a storey, with room for its windows). */
+const MIN_EAVES = 2.7;
+/** Houses without a measured height: walls of one or two storeys, m (the roof goes on top). */
+const ONE_STOREY = 3;
+const TWO_STOREYS = 5.9;
 /** Footprints bigger than this get flat roofs (shops, schools, big barns), m². */
 const FLAT_AREA = 1_200;
 /**
@@ -44,6 +49,16 @@ const FLAT_AREA = 1_200;
  * while our water is lower. Absolute, so it still holds when the water rises to full pool.
  */
 const TRAVIS_FULL_POOL = 207.6;
+
+/** A hip roof's eaves stand out this far past the walls, m, with a soffit under them. */
+const OVERHANG = 0.5;
+/** Window columns along a wall, m: houses' are wider apart, and some are left blank. */
+const HOUSE_BAY = 4.2;
+const BAY = 3.2;
+/** Vertex alpha: a house's walls, another building's walls, a roof. */
+const HOUSE_WALL = 0;
+const OTHER_WALL = 0.5;
+const ROOF = 1;
 
 /** Walls: limestone, cream and white stucco, tan and red-brown brick, grey stone (sRGB). */
 const WALLS = [0xd8c9ab, 0xe4ddcf, 0xcdb48c, 0xb9b3a6, 0xa97a5c, 0xd2c3a2, 0xc9c4b8, 0x9f9584];
@@ -73,12 +88,24 @@ export interface Building {
   minZ: number;
   maxX: number;
   maxZ: number;
-  /** Bottom of the walls, eaves and the hip's inset (0: flat roof), m. */
+  /** Bottom of the walls, m. */
   base: number;
+  /** Lowest and highest ground under it, m. */
+  gmin: number;
+  gmax: number;
+  /** A flat roof (big buildings, small ones, and those tagged so). */
+  flat: boolean;
+  /**
+   * How tall: to the roof top over the lowest ground (`total`, measured or a guess for its kind), or
+   * walls of so many metres with the roof on top (houses without a measured height).
+   */
+  height: { total: number } | { walls: number };
+  /**
+   * Eaves (m) and how far in the hips reach (m, 0 for a flat roof): worked out from the roof the first
+   * time they're needed (settle), as that is too slow to do for every building at load. NaN until then.
+   */
   eaves: number;
   inset: number;
-  /** The hip's top ring (inset), or null for a flat roof. */
-  top: Float32Array | null;
   house: boolean;
   /** Seeds its colors. */
   seed: number;
@@ -116,34 +143,58 @@ export function standBuilding(f: Footprint, ground: Ground, travisLevel: number,
   const area = signedArea(r);
   const house = f.kind === Kind.House || (f.kind === Kind.Unknown && area < 450);
   const h = hash(seed, 1);
-  // Total height: measured, or a storey or two for houses, more for big buildings.
-  const height = f.height > 0 ? f.height
-    : f.kind === Kind.Small ? 3
-    : house ? (area > 180 && h < 0.45 ? 8.5 : 6.2)
-    : area < 1_500 ? 7.5 : 9.5;
-  let inset = 0;
-  let top: Float32Array | null = null;
+  // Measured to the roof top; else a storey or two of walls for houses, more for big buildings.
+  const height = f.height > 0 ? { total: f.height }
+    : f.kind === Kind.Small ? { total: 3 }
+    : house ? { walls: area > 180 && h < 0.45 ? TWO_STOREYS : ONE_STOREY }
+    : { total: area < 1_500 ? 7.5 : 9.5 };
   const flat = f.roof === Roof.Flat || f.kind === Kind.Small || area > FLAT_AREA || (f.kind === Kind.Other && area > 400);
-  if (!flat) {
-    let d = Math.min(0.96 * maxInset(r), MAX_INSET);
-    for (let tries = 0; tries < 3 && d >= 1; tries++, d *= 0.6) {
-      const ring = offsetRing(r, d);
-      if (signedArea(ring) > 0 && !selfIntersects(ring)) {
-        inset = d;
-        top = Float32Array.from(ring);
-        break;
+  return {
+    ring: r, minX, minZ, maxX, maxZ, base: gmin - SINK, gmin, gmax, flat, height,
+    eaves: Number.NaN, inset: Number.NaN, house, seed,
+  };
+}
+
+/**
+ * The building's roof (null if flat), setting its eaves and inset: hips up to their ridges
+ * (footprint.ts hipRoof), or for the few footprints that defeats, one inset as far as it goes.
+ */
+export function roofOf(b: Building): HipRoof | null {
+  let roof: HipRoof | null = null;
+  if (!b.flat) {
+    roof = hipRoof(b.ring, MAX_INSET);
+    if (!roof) {
+      const r = Array.from(b.ring);
+      let d = Math.min(0.96 * maxInset(r), MAX_INSET);
+      for (let tries = 0; tries < 3 && d >= 1 && !roof; tries++, d *= 0.6) {
+        const ring = offsetRing(r, d);
+        if (signedArea(ring) > 0 && !selfIntersects(ring)) {
+          roof = { stages: [{ outer: r, inner: ring, from: 0, to: d }], inset: d, tops: [{ ring, at: d }] };
+        }
       }
     }
   }
-  const rise = inset * PITCH;
-  // Heights are to the top of the roof from the lowest ground.
-  const eaves = Math.max(gmin + height - rise, gmax + MIN_EAVES);
-  return { ring: r, minX, minZ, maxX, maxZ, base: gmin - SINK, eaves, inset, top, house, seed };
+  const rise = (roof?.inset ?? 0) * PITCH;
+  const h = b.height;
+  b.inset = roof?.inset ?? 0;
+  b.eaves = Math.max('walls' in h ? b.gmin + h.walls : b.gmin + h.total - rise, b.gmax + MIN_EAVES);
+  return roof;
+}
+
+/** Work out the building's eaves and inset if not yet (roofOf). */
+function settle(b: Building): void {
+  if (Number.isNaN(b.inset)) roofOf(b);
+}
+
+/** Is (x, z) inside the building's footprint? */
+function covers(b: Building, x: number, z: number): boolean {
+  return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && inside(b.ring, x, z);
 }
 
 /** The height of a building's roof at (x, z), or −Infinity outside it. */
 export function roofHeightAt(b: Building, x: number, z: number): number {
-  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ || !inside(b.ring, x, z)) return -Infinity;
+  if (!covers(b, x, z)) return -Infinity;
+  settle(b);
   return b.eaves + Math.min(edgeDistance(b.ring, x, z), b.inset) * PITCH;
 }
 
@@ -164,47 +215,82 @@ class TileBuilder {
   pos: number[] = [];
   nrm: number[] = [];
   col: number[] = [];
-  /** Per vertex: the building's wall bottom and eaves, and the distance along its walls. */
+  /** Per vertex: the building's wall bottom and eaves. */
   span: number[] = [];
+  /**
+   * Per vertex, for the windows: the distance along this wall from its first window column, how far
+   * the columns run (0 where the wall is too short for one), and a random number for the building.
+   */
   wallU: number[] = [];
   idx: number[] = [];
 
   add(b: Building): void {
     const r = b.ring, n = r.length / 2;
+    const shape = roofOf(b);
     const wall = WALLS[Math.floor(hash(b.seed, 2) * WALLS.length)];
     const roof = ROOFS[Math.floor(hash(b.seed, 3) * ROOFS.length)];
-    // Walls: one quad per edge, facing out ((dz, −dx) is outward).
-    let u = 0;
+    const kind = b.house ? HOUSE_WALL : OTHER_WALL, bay = b.house ? HOUSE_BAY : BAY;
+    this.rand = hash(b.seed, 5);
+    // Walls: one quad per edge, facing out ((dz, −dx) is outward). Window columns are centred on
+    // each wall, so none is cut by a corner.
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const ax = r[2 * i], az = r[2 * i + 1], bx = r[2 * j], bz = r[2 * j + 1];
       const l = Math.hypot(bx - ax, bz - az) || 1;
       const nx = (bz - az) / l, nz = -(bx - ax) / l;
+      const cols = Math.floor((l - 0.6) / bay), run = cols * bay, u0 = -(l - run) / 2;
+      this.columns = run;
       this.quad(
         [ax, b.base, az, bx, b.base, bz, bx, b.eaves, bz, ax, b.eaves, az],
-        [nx, 0, nz], wall, 0, b, [u, u + l, u + l, u],
+        [nx, 0, nz], wall, kind, b, [u0, u0 + l, u0 + l, u0],
       );
-      u += l;
     }
-    const top = b.top;
-    if (top) {
-      // Hip slopes from each wall top up to the inset ring.
-      const ridge = b.eaves + b.inset * PITCH;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const p = [r[2 * i], b.eaves, r[2 * i + 1], r[2 * j], b.eaves, r[2 * j + 1], top[2 * j], ridge, top[2 * j + 1], top[2 * i], ridge, top[2 * i + 1]];
-        this.quad(p, faceNormal(p), roof, 1, b);
+    this.columns = 0;
+    if (shape) {
+      // Hip slopes up to the ridges (footprint.ts hipRoof), in as few pieces as they go. Those at
+      // the eaves run on OVERHANG further out and down, past the walls, with a soffit under them
+      // (wall-colored, facing down).
+      const y = (at: number) => b.eaves + at * PITCH, low = b.eaves - OVERHANG * PITCH;
+      for (const { p: q, from, to } of roofPieces(shape)) {
+        let [ax, az, bx, bz] = q;
+        const [, , , , cx, cz, dx, dz] = q;
+        const eave = from === 0;
+        if (eave) {
+          // Each foot corner back along its own slope (the face's plane, extended).
+          const k = OVERHANG / to;
+          ax += (ax - dx) * k; az += (az - dz) * k;
+          bx += (bx - cx) * k; bz += (bz - cz) * k;
+        }
+        const y0 = eave ? low : y(from), y1 = y(to);
+        const p = [ax, y0, az, bx, y0, bz, cx, y1, cz, dx, y1, dz];
+        // A slope that closes up to a point: a triangle.
+        if (Math.hypot(cx - dx, cz - dz) < 0.02) this.triangle(p, faceNormal(p), roof, b);
+        else this.quad(p, faceNormal(p), roof, ROOF, b);
+        if (eave) {
+          this.quad([ax, low, az, q[0], low, q[1], q[2], low, q[3], bx, low, bz], [0, -1, 0], wall, kind, b);
+        }
       }
-      this.cap(top, ridge, roof, b);
+      for (const t of shape.tops) this.cap(t.ring, y(t.at), roof, b);
     } else {
       this.cap(r, b.eaves, roof, b);
     }
   }
 
-  /** a, b at the bottom, b', a' at the top, all seen from outside: two triangles. */
-  private quad(p: number[], normal: number[], color: number, roof: number, b: Building, u = [0, 0, 0, 0]): void {
+  /** The first three points of a quad (a, b, b'): one triangle, a roof's. */
+  private triangle(p: number[], normal: number[], color: number, b: Building): void {
     const v = this.pos.length / 3;
-    for (let k = 0; k < 4; k++) this.vertex(p[3 * k], p[3 * k + 1], p[3 * k + 2], normal, color, roof, b, u[k]);
+    for (let k = 0; k < 3; k++) this.vertex(p[3 * k], p[3 * k + 1], p[3 * k + 2], normal, color, ROOF, b, 0);
+    this.idx.push(v, v + 2, v + 1);
+  }
+
+  /** The building's random number and the wall's window columns, for the vertices being added. */
+  private rand = 0;
+  private columns = 0;
+
+  /** a, b at the bottom, b', a' at the top, all seen from outside: two triangles. */
+  private quad(p: number[], normal: number[], color: number, kind: number, b: Building, u = [0, 0, 0, 0]): void {
+    const v = this.pos.length / 3;
+    for (let k = 0; k < 4; k++) this.vertex(p[3 * k], p[3 * k + 1], p[3 * k + 2], normal, color, kind, b, u[k]);
     this.idx.push(v, v + 2, v + 1, v, v + 3, v + 2);
   }
 
@@ -215,7 +301,7 @@ class TileBuilder {
     for (let k = 0; k < n; k++) contour.push(new Vector2(ring[2 * k], ring[2 * k + 1]));
     const tris = ShapeUtils.triangulateShape(contour, []);
     const v = this.pos.length / 3;
-    for (let k = 0; k < n; k++) this.vertex(ring[2 * k], y, ring[2 * k + 1], [0, 1, 0], color, 1, b, 0);
+    for (let k = 0; k < n; k++) this.vertex(ring[2 * k], y, ring[2 * k + 1], [0, 1, 0], color, ROOF, b, 0);
     for (const [a, b, c] of tris) {
       // Facing up needs the opposite turn to the ring's in x/z.
       const s = (contour[b].x - contour[a].x) * (contour[c].y - contour[a].y) - (contour[b].y - contour[a].y) * (contour[c].x - contour[a].x);
@@ -224,12 +310,12 @@ class TileBuilder {
     }
   }
 
-  private vertex(x: number, y: number, z: number, n: number[], color: number, roof: number, b: Building, u: number): void {
+  private vertex(x: number, y: number, z: number, n: number[], color: number, kind: number, b: Building, u: number): void {
     this.pos.push(x, y, z);
     this.nrm.push(Math.round(n[0] * 127), Math.round(n[1] * 127), Math.round(n[2] * 127));
-    this.col.push((color >> 16) & 255, (color >> 8) & 255, color & 255, roof * 255);
+    this.col.push((color >> 16) & 255, (color >> 8) & 255, color & 255, Math.round(kind * 255));
     this.span.push(b.base, b.eaves);
-    this.wallU.push(u);
+    this.wallU.push(u, this.columns, this.rand);
   }
 
   geometry(): BufferGeometry {
@@ -238,7 +324,7 @@ class TileBuilder {
     g.setAttribute('normal', new BufferAttribute(new Int8Array(this.nrm), 3, true));
     g.setAttribute('color', new BufferAttribute(new Uint8Array(this.col), 4, true));
     g.setAttribute('buildingSpan', new BufferAttribute(new Float32Array(this.span), 2));
-    g.setAttribute('wallU', new BufferAttribute(new Float32Array(this.wallU), 1));
+    g.setAttribute('wallU', new BufferAttribute(new Float32Array(this.wallU), 3));
     const verts = this.pos.length / 3;
     g.setIndex(new BufferAttribute(verts > 65_535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), 1));
     g.computeBoundingSphere();
@@ -401,7 +487,7 @@ export class Buildings {
     const c = cj * g.nx + ci;
     for (let k = g.start[c]; k < g.start[c + 1]; k++) {
       const b = this.all[g.items[k]];
-      if (roofHeightAt(b, x, z) > -Infinity) return b;
+      if (covers(b, x, z)) return b;
     }
     return null;
   }
@@ -424,6 +510,43 @@ function buildGrid(all: Building[], minX: number, minZ: number, nx: number, nz: 
   return { minX, minZ, nx, nz, start, items };
 }
 
+/** Share of our sun's relief roofs take (the ground takes PHOTO_RELIEF). */
+const ROOF_RELIEF = 0.65;
+
+/**
+ * Windows on a wall (1 in a pane, 0 between), from its place on the wall: `wall` is (height above
+ * the wall bottom, below the eaves, along the wall from its first column) and `bays` (how far the
+ * columns run, the building's random number), m.
+ *
+ * A row a storey (3 m) apart from the ground floor up, sills 0.9 m over the floor, and none that the
+ * eaves would cut. Columns are centred on each wall (see TileBuilder). Other buildings have a
+ * regular grid every ${BAY} m; houses' bays are ${HOUSE_BAY} m with a window as wide as the house
+ * likes, some bays left blank and some wide picture windows, so no two houses look alike.
+ */
+const WINDOW_GLSL = /* glsl */ `
+  float buildingHash(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+  float buildingWindow(vec3 wall, vec2 bays, bool house) {
+    float bay = house ? ${HOUSE_BAY.toFixed(1)} : ${BAY.toFixed(1)};
+    float level = wall.x - ${SINK.toFixed(1)};
+    float storey = floor(level / 3.0), fy = fract(level / 3.0);
+    float height = wall.x + wall.y;
+    // In a row, and the whole pane under the eaves.
+    float rows = step(0.0, level) * step(0.3, fy) * step(fy, 0.767)
+      * step(storey * 3.0 + ${SINK.toFixed(1)} + 2.6, height);
+    float col = floor(wall.z / bay), across = abs(fract(wall.z / bay) - 0.5) * bay;
+    float onWall = step(0.0, wall.z) * step(wall.z, bays.x);
+    float width = bay * 0.45;
+    if (house) {
+      float h = buildingHash(vec3(col, storey, bays.y * 997.0));
+      width = h < 0.3 ? 0.0 : h > 0.84 ? 2.6 : 1.15 + 0.5 * bays.y;
+    }
+    return rows * onWall * step(across, width * 0.5);
+  }`;
+
 /**
  * Lambert, with the roofs' color from the aerial photo under them, shown and lit as the ground
  * shows it (vertex color where there's no photo), and the walls' from the vertex color; past
@@ -434,12 +557,15 @@ function buildingMaterial(photos: GroundPhotos | null): { material: MeshLambertM
   material.name = 'buildings';
   const range = { value: new Vector2() };
   const uniforms = { ...photoUniforms(photos), buildingRange: range };
+  // More of our sun's relief on roofs than on the ground: a photo pixel or two per roof face can't
+  // shade a hip, so without it the roofs read flat.
+  uniforms.photoRelief.value = ROOF_RELIEF;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 buildingSpan;\nattribute float wallU;\nuniform vec2 buildingRange;\nvarying vec3 vBuildingPos;\nvarying vec3 vWall;\nvarying float vRoof;',
+        '#include <common>\nattribute vec2 buildingSpan;\nattribute vec3 wallU;\nuniform vec2 buildingRange;\nvarying vec3 vBuildingPos;\nvarying vec3 vWall;\nvarying vec2 vBays;\nvarying float vKind;',
       )
       .replace(
         '#include <begin_vertex>',
@@ -450,38 +576,39 @@ function buildingMaterial(photos: GroundPhotos | null): { material: MeshLambertM
           transformed.y = mix(buildingSpan.x, transformed.y, 1.0 - smoothstep(buildingRange.x, buildingRange.y, d));
         }
         vBuildingPos = transformed;
-        // Height above the wall bottom, below the eaves, and along the walls (for windows).
-        vWall = vec3(transformed.y - buildingSpan.x, buildingSpan.y - transformed.y, wallU);
-        vRoof = color.a;`,
+        // Height above the wall bottom, below the eaves, and along the wall (for windows).
+        vWall = vec3(transformed.y - buildingSpan.x, buildingSpan.y - transformed.y, wallU.x);
+        vBays = wallU.yz;
+        vKind = color.a;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingPos;\nvarying vec3 vWall;\nvarying float vRoof;\n${GROUND_PHOTO_GLSL}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vBuildingPos;\nvarying vec3 vWall;\nvarying vec2 vBays;\nvarying float vKind;\n${WINDOW_GLSL}\n${GROUND_PHOTO_GLSL}`,
+      )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         diffuseColor.a = 1.0;
-        if (vRoof < 0.5) {
-          // Windows: a row a storey (3 m) apart from the ground floor up, one every 3.2 m along the
-          // walls, none in the last 0.7 m under the eaves. Farther off they blend to their average,
-          // where single windows would only shimmer.
-          float fy = fract((vWall.x - 1.3) / 3.0), fu = fract(vWall.z / 3.2);
-          float win = step(0.3, fy) * step(fy, 0.75) * step(0.25, fu) * step(fu, 0.7)
-            * step(1.3, vWall.x) * step(0.7, vWall.y);
+        if (vKind < 0.75) {
+          // Windows; farther off they blend to their average, where single ones would only shimmer.
+          bool house = vKind < 0.25;
           float far = smoothstep(220.0, 600.0, distance(vBuildingPos, cameraPosition));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.15, 0.19), mix(win, 0.16, far) * 0.85);
+          float win = buildingWindow(vWall, vBays, house);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.15, 0.19), mix(win, house ? 0.09 : 0.16, far) * 0.85);
         }
         #ifdef GROUND_PHOTOS
         // Sampled outside the roof test: groundPhoto takes screen derivatives, which need every
         // pixel of a 2x2 quad to run it, and roofs and walls can share a quad.
         vec3 roofPhoto = groundPhoto(vBuildingPos.xz);
-        if (usePhotos > 0.5 && vRoof > 0.5) diffuseColor.rgb = roofPhoto;
+        if (usePhotos > 0.5 && vKind > 0.75) diffuseColor.rgb = roofPhoto;
         #endif`,
       )
       // Roofs show the photo as the ground does; walls are lit as usual.
-      .replace('#include <opaque_fragment>', `${photoLightGlsl('vRoof > 0.5')}\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `${photoLightGlsl('vKind > 0.75')}\n#include <opaque_fragment>`);
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
   };
-  material.customProgramCacheKey = () => (photos ? 'buildings-photos-v2' : 'buildings-v1');
+  material.customProgramCacheKey = () => (photos ? 'buildings-photos-v3' : 'buildings-v2');
   return { material, usePhotos: uniforms.usePhotos, range };
 }
 

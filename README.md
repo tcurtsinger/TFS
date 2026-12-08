@@ -109,10 +109,10 @@ The pause screen's **Trees** switch turns them off on slow graphics cards.
 
 ## Buildings
 About 35,000 houses and buildings stand where OpenStreetMap has their footprints (`src/world/buildings.ts`).
-- **Heights:** most footprints here carry a measured height. The rest get one or two storeys for a house, more for big buildings.
+- **Heights:** most footprints here carry a measured height, to the roof top. Houses without one get walls of one or two storeys with the roof on top; big buildings get more.
 - **Ground:** each building stands on the terrain at its lowest corner, so taller elevation data later needs no rebake.
-- **Roofs:** hipped, or flat on big footprints and where tagged. Their color is the aerial photo right under them, read exactly as the ground reads it (`src/world/photoShader.ts`), so every roof keeps its real look and sharpens with the photos.
-- **Walls:** stone, stucco and brick colors, with rows of windows a storey apart.
+- **Roofs:** hipped at 7:12, or flat on big footprints and where tagged. The hips rise from eaves standing 0.5 m out past the walls all the way to their ridges, over L, T and U-shaped houses too (`hipRoof` in `src/world/footprint.ts`, a straight skeleton). Their color is the aerial photo right under them, read exactly as the ground reads it (`src/world/photoShader.ts`), so every roof keeps its real look and sharpens with the photos.
+- **Walls:** stone, stucco and brick colors, with rows of windows a storey apart: a regular grid on bigger buildings, and on houses wider bays, some blank and some picture windows.
 - **Drawing:** one mesh per 1 km photo tile, built near the camera a few milliseconds a frame, within ~3 km. They sink away into the ground at the edge of that range.
 - **Solid:** a crash into one names it ("The floats hit a house").
 - **Left out:** boathouses on the water, and docks left on Lake Travis's dry bed below full pool.

@@ -139,8 +139,9 @@ function paintBed(x, z, rgb, grid, lake) {
   if (dh > LAKE_IN_PHOTO.none + 0.5) return false;
 
   // How sure we are that the photo shows water here: by height, then by its color in between.
-  const lum = (rgb[0] + rgb[1] + rgb[2]) / 3;
-  const looksWet = clamp01((rgb[2] - rgb[0] - 2) / 12) * clamp01((125 - lum) / 30);
+  // Water is bluer and greener than red: dark teal in the deep, bright turquoise in the shallows.
+  // Woods, grass and bare bank all have red at or above the blue-green average.
+  const looksWet = clamp01(((rgb[1] + rgb[2]) / 2 - rgb[0] - 8) / 15);
   const byHeight = 1 - smoothstep(LAKE_IN_PHOTO.all - 0.5, LAKE_IN_PHOTO.all + 1, dh);
   const byColor = looksWet * (1 - smoothstep(LAKE_IN_PHOTO.none - 0.5, LAKE_IN_PHOTO.none + 0.5, dh));
   let w = Math.max(byHeight, byColor) * basin;

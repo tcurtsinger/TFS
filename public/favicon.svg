@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1d4f63"/>
+  <path d="M0 46 C10 42 20 50 32 46 C44 42 54 50 64 46 V64 H0 Z" fill="#3f8fa3"/>
+  <!-- high wing, seen from the front -->
+  <path d="M6 22 L32 19 L58 22 L58 25 L32 23 L6 25 Z" fill="#fbbf24"/>
+  <!-- struts and pod -->
+  <path d="M14 24 L29 33 M50 24 L35 33" stroke="#e5edf5" stroke-width="2"/>
+  <ellipse cx="32" cy="31" rx="5" ry="6" fill="#e5edf5"/>
+  <!-- floats -->
+  <rect x="17" y="38" width="10" height="4" rx="2" fill="#e5edf5"/>
+  <rect x="37" y="38" width="10" height="4" rx="2" fill="#e5edf5"/>
+  <path d="M22 38 L29 34 M42 38 L35 34" stroke="#e5edf5" stroke-width="2"/>
+</svg>

@@ -4,27 +4,56 @@ export interface Settings {
   speedUnits: 'kn' | 'mph';
   /** false: Up/W/stick forward = nose down (flight-sim default). true: Up = nose up. */
   invertPitch: boolean;
+  /** Master volume, 0..1. */
+  volume: number;
+  /** Sound off, keeping the volume for when it comes back on. */
+  muted: boolean;
 }
 
 const KEY = 'tfs.settings.v1';
-const DEFAULTS: Settings = { speedUnits: 'kn', invertPitch: false };
+const DEFAULTS: Settings = { speedUnits: 'kn', invertPitch: false, volume: 0.8, muted: false };
 
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) return sanitize({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) });
   } catch {
     // storage blocked or corrupt: fall back to defaults
   }
   return { ...DEFAULTS };
 }
 
+/** Keep stored values in range, so a hand-edited or older entry can't break anything. */
+function sanitize(s: Settings): Settings {
+  return {
+    speedUnits: s.speedUnits === 'mph' ? 'mph' : 'kn',
+    invertPitch: s.invertPitch === true,
+    volume: Number.isFinite(s.volume) ? Math.min(1, Math.max(0, s.volume)) : DEFAULTS.volume,
+    muted: s.muted === true,
+  };
+}
+
 export const settings: Settings = load();
 
+const listeners = new Set<(s: Readonly<Settings>) => void>();
+
+/** Be told whenever a setting changes (e.g. audio following volume/mute). Returns an unsubscribe. */
+export function onSettingsChange(fn: (s: Readonly<Settings>) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** The volume to play at: 0 when muted. */
+export function effectiveVolume(): number {
+  return settings.muted ? 0 : settings.volume;
+}
+
+/** Store the settings and tell listeners. Call after changing `settings`. */
 export function saveSettings(): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {
     // storage blocked: settings last for this visit only
   }
+  for (const fn of listeners) fn(settings);
 }

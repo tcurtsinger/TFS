@@ -18,6 +18,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { worldToGeo, geoToWorld, ORIGIN } from '../../src/core/geo.ts';
+import { MANSFIELD_DAM, damOffset, damShape } from '../../src/world/damGeometry.ts';
 import { decodePng, encodePngRgb } from './png.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -46,15 +47,29 @@ const GRIDS = {
  */
 const LAKES = [
   // fullPool: the conservation pool, 681 ft. Dry ground between the lake and it is marked as bank.
-  { id: 1, name: 'Lake Travis', seed: { lat: 30.42, lon: -97.95 }, below: 2, above: 1, slope: 0.15, maxDepth: 45, fullPool: 207.57 },
+  // damFace: the data smears Mansfield Dam into ~200 m ground on its lake side; the lake reaches the
+  // modeled dam's face instead (see src/world/damGeometry.ts).
+  {
+    id: 1, name: 'Lake Travis', seed: { lat: 30.42, lon: -97.95 }, below: 2, above: 1, slope: 0.15, maxDepth: 45,
+    fullPool: 207.57, damFace: true,
+  },
   // `below` stays small: downstream of Tom Miller Dam the river and Austin itself are lower still.
   // Below the dam Lake Austin is a gorge narrower than a cell, smeared upward in the data, so a
   // channel is traced along the lowest path from the dam's foot down to the lake's flat surface.
   {
     id: 2, name: 'Lake Austin', seed: { lat: 30.343, lon: -97.885 }, below: 3, above: 0.6, slope: 0.12, maxDepth: 12,
-    channels: [{ lat: 30.3895, lon: -97.9115 }],
+    channels: [{ damToe: 0.45 }], // from the foot of the dam's spillway, down the gorge
   },
 ];
+/**
+ * How far upstream of the dam line the lake is cleared of the smeared dam, meters (and under the
+ * crest, so the ground doesn't slope up out of the water to meet it). Only where the ground just
+ * past the strip, straight out from the dam, is lake the fill would take (not the abutment hills).
+ */
+const DAM_FACE_STRIP = 60;
+/** Ground under the dam's downstream face is kept this far below it, meters. */
+const DAM_FACE_CLEARANCE = 3;
+
 /** Half-width of a traced channel, meters (2 cells of 16 m, 1 of 64 m: 80 to 190 m across). */
 const CHANNEL_HALF_WIDTH = 36;
 /** Ring cells are coarser and smeared, so its fills get looser bounds. */
@@ -115,6 +130,7 @@ async function main() {
         console.log(`  ${lake.name}: too narrow to find in the ${name} grid, left dry there`);
         continue;
       }
+      if (lake.damFace) clearDamFace(grid, h, water, level, 'lake side', level + above);
       let n = floodFill(grid, h, water, start, lake.id, level - below, level + above);
       // Ring cells are wider than many arms of the lake, whose cells the data blends with the banks:
       // widen the lake by a cell into low neighbours so it stays one ribbon, not a row of beads.
@@ -122,6 +138,8 @@ async function main() {
       for (const from of lake.channels ?? []) n += traceChannel(grid, h, water, from, lake.id, level);
       if (lake.fullPool) markBanks(grid, h, water, lake.id, level - below, lake.fullPool);
       carveBottom(grid, h, water, lake, level);
+      // After the fill, so the lowered ground below the dam can't join this lake.
+      if (lake.damFace) clearDamFace(grid, h, water, level, 'downstream', level + above);
       const km2 = (n * grid.cell * grid.cell) / 1e6;
       console.log(`  ${lake.name} @ ${level.toFixed(2)} m (${(level * 3.28084).toFixed(0)} ft): ${name} ${n} cells, ${km2.toFixed(1)} km²`);
     }
@@ -306,6 +324,54 @@ function floodFill(grid, h, mask, start, id, lo, hi) {
   return n;
 }
 
+/** Lat/lon just inside the foot of the dam's downstream face, `fraction` of the way along it. */
+function damToeGeo(fraction) {
+  const dam = damShape(MANSFIELD_DAM, geoToWorld);
+  const { crest, crestWidth, downstreamSlope, base } = MANSFIELD_DAM;
+  const toe = crestWidth + (crest - base) * downstreamSlope;
+  const i = Math.min(dam.line.length - 2, Math.floor(fraction * (dam.line.length - 1)));
+  const t = fraction * (dam.line.length - 1) - i;
+  const a = dam.line[i], b = dam.line[i + 1], len = Math.hypot(b.x - a.x, b.z - a.z);
+  const nx = -(b.z - a.z) / len, nz = (b.x - a.x) / len;
+  const x = a.x + (b.x - a.x) * t + nx * (toe - 8), z = a.z + (b.z - a.z) * t + nz * (toe - 8);
+  return worldToGeo(x, z);
+}
+
+/**
+ * Clear the smeared dam out of the data: on its lake side down to just under the lake, so the fill
+ * reaches the dam's face, and under its downstream face down to below that face (and out of the
+ * lake), so the modeled concrete isn't buried in ground or water. `lakeTop`: the highest ground the
+ * lake's fill takes.
+ */
+function clearDamFace(grid, h, water, level, side, lakeTop) {
+  const dam = damShape(MANSFIELD_DAM, geoToWorld);
+  const { crest, crestWidth, downstreamSlope, base } = MANSFIELD_DAM;
+  const toe = crestWidth + (crest - base) * downstreamSlope;
+  const faceAt = (offset) => (offset <= crestWidth ? crest : crest - (offset - crestWidth) / downstreamSlope);
+  const pad = Math.max(DAM_FACE_STRIP, toe) + grid.cell;
+  const i0 = Math.max(0, Math.floor((dam.minX - pad - grid.minX) / grid.cell)), i1 = Math.min(grid.nx - 1, Math.ceil((dam.maxX + pad - grid.minX) / grid.cell));
+  const j0 = Math.max(0, Math.floor((dam.minZ - pad - grid.minZ) / grid.cell)), j1 = Math.min(grid.nz - 1, Math.ceil((dam.maxZ + pad - grid.minZ) / grid.cell));
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const k = j * grid.nx + i;
+      const x = grid.minX + i * grid.cell, z = grid.minZ + j * grid.cell;
+      const { inside, offset, normal } = damOffset(dam, x, z);
+      if (!inside) continue;
+      if (side === 'lake side') {
+        // Under the crest too, a cell past it: a ground triangle reaching under the dam stays low.
+        if (offset >= crestWidth + grid.cell || offset <= -DAM_FACE_STRIP) continue;
+        const out = -DAM_FACE_STRIP - grid.cell - offset; // to just past the strip
+        const fi = Math.round(i + (normal.x * out) / grid.cell), fj = Math.round(j + (normal.z * out) / grid.cell);
+        const beyond = fi >= 0 && fj >= 0 && fi < grid.nx && fj < grid.nz ? h[fj * grid.nx + fi] : Infinity;
+        if (beyond <= lakeTop) h[k] = Math.min(h[k], level - 1);
+      } else if (offset >= 0 && offset <= toe) {
+        h[k] = Math.min(h[k], faceAt(offset) - DAM_FACE_CLEARANCE);
+        water[k] = 0; // smeared dam cells the lake fill took are dry ground under the dam
+      }
+    }
+  }
+}
+
 /** One step of growth: unclaimed cells next to the lake and no higher than `hi` join it. */
 function dilate(grid, h, water, id, hi) {
   const { nx, nz } = grid;
@@ -387,7 +453,7 @@ function markBanks(grid, h, water, id, lo, hi) {
  */
 function traceChannel(grid, h, water, from, id, level) {
   const { nx, nz } = grid;
-  const start = seedIndex(grid, from);
+  const start = seedIndex(grid, from.damToe !== undefined ? damToeGeo(from.damToe) : from);
   const dist = new Float64Array(nx * nz).fill(Infinity);
   const prev = new Int32Array(nx * nz).fill(-1);
   const heap = [[0, start]];

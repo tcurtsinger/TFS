@@ -40,9 +40,13 @@ npm run bake:terrain -- --preview map.png   # also write a shaded map of the res
 - Surroundings: 64 m cells out to ~53 × 49 km, so the horizon is real hills. `world.bounds` is
   this whole area.
 - Lake Travis (~644 ft, as in the data) and Lake Austin (~483 ft) each have their own level.
-  Mansfield Dam itself is not in the data at this detail; the dry bed of Lake Travis up to full
-  pool (681 ft) is painted as bare bank.
+  The dry bed of Lake Travis up to full pool (681 ft) is painted as bare bank.
+- Mansfield Dam's concrete section is modeled (`src/world/damGeometry.ts`, traced from USGS aerial
+  photos): crest at 750 ft, road and parapets, spillway piers. The data smears it into a slope, so
+  the bake clears that slope away and `heightAt` includes the dam's top. Lake Travis meets its lake
+  side; Lake Austin starts at its foot.
 
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
+Mansfield Dam's line: traced from USGS The National Map orthoimagery (public domain).
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MeshBasicMaterial, PerspectiveCamera, type Mesh } from 'three';
-import { BANK, LAKE_ID, Terrain, TerrainGrid, decodeGrid, gunzip, type TerrainMeta } from './terrainData';
+import { BANK, LAKE_ID, TerrainGrid, decodeGrid, type TerrainMeta } from './terrainData';
+import { bakedTerrain } from './bakedTerrain.testutil';
+import { MANSFIELD_DAM } from './damGeometry';
 import { TerrainChunks } from './terrainChunks';
 import { geoToWorld } from '../core/geo';
 import { START } from '../aircraft/floatUltralight';
@@ -69,17 +71,6 @@ describe('decodeGrid', () => {
   });
 });
 
-/** The committed bake in public/terrain, read from disk. */
-async function bakedTerrain(): Promise<Terrain> {
-  const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(path: URL, enc?: string): Uint8Array | string };
-  const dir = new URL('../../public/terrain/', import.meta.url);
-  const meta = JSON.parse(fs.readFileSync(new URL('terrain.json', dir), 'utf8') as string) as TerrainMeta;
-  const read = (name: string) => gunzip((fs.readFileSync(new URL(name, dir)) as Uint8Array).slice().buffer);
-  const { core, ring } = meta.grids;
-  const [ch, cw, rh, rw] = await Promise.all([core.height, core.water, ring.height, ring.water].map(read));
-  return new Terrain(meta, decodeGrid(meta, core, ch, cw), decodeGrid(meta, ring, rh, rw));
-}
-
 describe('baked Lake Travis terrain', async () => {
   const terrain = await bakedTerrain();
   const travis = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!;
@@ -128,6 +119,57 @@ describe('baked Lake Travis terrain', async () => {
         }
       }
     }
+  });
+
+  describe('Mansfield Dam', () => {
+    const { crest, crestWidth, downstreamSlope, base } = MANSFIELD_DAM;
+    const toe = crestWidth + (crest - base) * downstreamSlope;
+    const face = (offset: number) => crest - (offset - crestWidth) / downstreamSlope;
+    const { line } = terrain.dam;
+    /** World x/z `fraction` of the way along the dam line (by vertex) and `offset` m downstream of it. */
+    const onDam = (fraction: number, offset: number) => {
+      const s = fraction * (line.length - 1), i = Math.min(line.length - 2, Math.floor(s)), t = s - i;
+      const a = line[i], b = line[i + 1], len = Math.hypot(b.x - a.x, b.z - a.z);
+      const nx = -(b.z - a.z) / len, nz = (b.x - a.x) / len; // downstream
+      return { x: a.x + (b.x - a.x) * t + nx * offset, z: a.z + (b.z - a.z) * t + nz * offset };
+    };
+    // Away from the abutments, whose hillsides the data keeps.
+    const along = Array.from({ length: 81 }, (_, n) => 0.1 + n * 0.01);
+
+    it('has a dry crest at 750 ft that heightAt treats as ground', () => {
+      for (const f of along) {
+        for (const o of [0.5, crestWidth / 2, crestWidth - 0.5]) {
+          const p = onDam(f, o);
+          expect(terrain.heightAt(p.x, p.z)).toBeCloseTo(crest, 3);
+          expect(terrain.waterLevelAt(p.x, p.z)).toBeNull();
+        }
+      }
+    });
+
+    it('holds Lake Travis right up against its lake side', () => {
+      for (const f of along) {
+        for (const o of [-1, -4, -8, -30]) {
+          const p = onDam(f, o);
+          expect(terrain.waterLevelAt(p.x, p.z), `${f.toFixed(2)} ${o}`).toBe(travis.level);
+        }
+      }
+    });
+
+    it('shows its downstream face above the ground in the gorge', () => {
+      for (const f of along.filter((f) => f >= 0.2 && f <= 0.8)) {
+        for (const o of [crestWidth + 5, 30, 45, 60]) {
+          const p = onDam(f, o);
+          expect(terrain.core.heightAt(p.x, p.z), `${f.toFixed(2)} ${o}`).toBeLessThan(face(o));
+          expect(terrain.heightAt(p.x, p.z)).toBeCloseTo(face(o), 3);
+          expect(terrain.waterLevelAt(p.x, p.z)).toBeNull();
+        }
+      }
+    });
+
+    it('lets Lake Austin start at the foot of the spillway', () => {
+      const p = onDam(0.45, toe - 8);
+      expect(terrain.waterLevelAt(p.x, p.z)).toBe(austin.level);
+    });
   });
 
   it('meets the ring on the same heights along the edge of the detailed area', () => {

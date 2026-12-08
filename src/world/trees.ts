@@ -4,6 +4,12 @@
  * need no download of their own: every ~9 m spot whose patch of photo is dark green canopy gets a
  * crown, tinted the photo's own color there. One instanced mesh per 1 km photo tile; nearby tiles
  * draw all their trees, farther ones a share, and crowns shrink away toward the edge of the range.
+ *
+ * Both kinds share one mesh, and the vertex shader shapes each crown: a cedar is dense and
+ * irregular, tapering to a blunt top with its skirt near the ground; a live oak is broad, in big
+ * lobes, with a flat underside held up on a short thick trunk. Every crown gets its own lumps (noise
+ * seeded by where it stands), and the fragment shader shades leaf clumps into it, with a matching
+ * bump, fading out with distance before they could shimmer.
  */
 import {
   BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedBufferAttribute,
@@ -31,8 +37,19 @@ const BUILDS_PER_FRAME = 1;
  */
 const COLOR_GAIN = 1.6;
 
-/** Floats per tree in a TreeSet: x, y, z, width, height, turn, r, g, b (sRGB 0..1). */
-export const TREE_STRIDE = 9;
+/** Floats per tree in a TreeSet: x, y, z, width, height, turn, r, g, b (sRGB 0..1), kind. */
+export const TREE_STRIDE = 10;
+/** The kind of tree, last in its TreeSet entry. */
+export const CEDAR = 0;
+export const LIVE_OAK = 1;
+/**
+ * Each kind's tint on the photo's color (linear): cedars darker and bluer, live oaks lighter and
+ * more olive, as they look from the air here.
+ */
+const KIND_TINT = [
+  [0.88, 0.97, 0.98],
+  [1.06, 1.06, 0.9],
+] as const;
 
 export interface TreeSet {
   count: number;
@@ -95,7 +112,7 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
       const width = (oak ? 10.5 : 6.5) * s, height = (oak ? 7 : 7.5) * s;
       found.push(
         x, world.heightAt(x, z) - 0.4, z, width, height, hash(seed, ci, cj, 6) * Math.PI * 2,
-        cr / canopy / 255, cg / canopy / 255, cb / canopy / 255,
+        cr / canopy / 255, cg / canopy / 255, cb / canopy / 255, oak ? LIVE_OAK : CEDAR,
       );
       ranks.push(hash(seed, ci, cj, 7));
     }
@@ -105,6 +122,17 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
   const data = new Float32Array(count * TREE_STRIDE);
   order.forEach((k, slot) => data.set(found.slice(k * TREE_STRIDE, (k + 1) * TREE_STRIDE), slot * TREE_STRIDE));
   return { count, data };
+}
+
+/**
+ * A tree's instance color (linear): the photo's canopy color, lightened and tinted by kind. The kind
+ * rides on the sign (live oaks negative); the shader shapes each crown from it, so both kinds share
+ * one mesh and one draw call.
+ */
+export function instanceTint(entry: ArrayLike<number>, c = new Color()): [number, number, number] {
+  c.setRGB(entry[6] * COLOR_GAIN, entry[7] * COLOR_GAIN, entry[8] * COLOR_GAIN, 'srgb');
+  const kind = entry[9] === LIVE_OAK ? LIVE_OAK : CEDAR, tint = KIND_TINT[kind], sign = kind === LIVE_OAK ? -1 : 1;
+  return [sign * c.r * tint[0], sign * c.g * tint[1], sign * c.b * tint[2]];
 }
 
 interface Block {
@@ -120,7 +148,7 @@ export class Trees {
   readonly group = new Group();
   private readonly blocks = new Map<number, Block>();
   /** Rounder crowns for near tiles, cheaper ones farther out. */
-  private readonly round = crownGeometry(1);
+  private readonly round = crownGeometry(2);
   private readonly rough = crownGeometry(0);
   private readonly material: MeshLambertMaterial;
 
@@ -204,8 +232,7 @@ export class Trees {
       const cos = Math.cos(turn), sin = Math.sin(turn);
       // Column-major: rotate about y, scale (w, h, w), translate.
       mat.set([cos * w, 0, -sin * w, 0, 0, h, 0, 0, sin * w, 0, cos * w, 0, x, y, z, 1], k * 16);
-      c.setRGB(d[6] * COLOR_GAIN, d[7] * COLOR_GAIN, d[8] * COLOR_GAIN, 'srgb');
-      colors.set([c.r, c.g, c.b], k * 3);
+      colors.set(instanceTint(d, c), k * 3);
     }
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor = new InstancedBufferAttribute(colors, 3);
@@ -221,47 +248,151 @@ function share(d: number): number {
 }
 
 /**
- * A rounded crown, 1 m wide, standing on y = 0: a ball (20 or 80 triangles) with smooth normals,
- * a little lumpy so the crowns don't read as identical spheres.
+ * A unit crown, 1 m wide and standing on y = 0, for the shader to shape: a ball (20 or 80 triangles)
+ * around (0, 0.5, 0) with normals pointing out from its middle, and for near trees a six-sided trunk
+ * from y = 0 to 1 and radius 1 (the shader sizes it by kind). `part` is 0 on the crown, 1 on the trunk.
  */
-function crownGeometry(detail: 0 | 1): BufferGeometry {
+function crownGeometry(detail: 0 | 1 | 2): BufferGeometry {
   const ball = mergeVertices(new IcosahedronGeometry(0.5, detail).deleteAttribute('normal').deleteAttribute('uv'));
-  const pos = ball.getAttribute('position') as BufferAttribute;
-  const normals = new Float32Array(pos.count * 3);
-  for (let v = 0; v < pos.count; v++) {
-    const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v), l = Math.hypot(x, y, z);
-    normals.set([x / l, y / l, z / l], v * 3);
-    // Lumps, then flatter underneath and fuller on top, like a tree crown; stand it on the ground.
-    const lump = detail ? 0.88 + 0.24 * hash(v, 11, 13, 17) : 1;
-    pos.setXYZ(v, x * lump, (y < 0 ? y * 0.7 : y) * lump + 0.35, z * lump);
+  const bp = ball.getAttribute('position') as BufferAttribute;
+  const bi = ball.getIndex()!;
+  const pos: number[] = [], nor: number[] = [], part: number[] = [], index: number[] = [];
+  for (let v = 0; v < bp.count; v++) {
+    const x = bp.getX(v), y = bp.getY(v), z = bp.getZ(v), l = Math.hypot(x, y, z);
+    pos.push(x, y + 0.5, z);
+    nor.push(x / l, y / l, z / l);
+    part.push(0);
   }
-  ball.setAttribute('normal', new BufferAttribute(normals, 3));
-  ball.computeBoundingSphere();
-  return ball;
+  for (let k = 0; k < bi.count; k++) index.push(bi.getX(k));
+  if (detail) {
+    const sides = 6, first = pos.length / 3;
+    for (let k = 0; k < sides; k++) {
+      const a = (2 * Math.PI * k) / sides, cx = Math.cos(a), sz = Math.sin(a);
+      pos.push(cx, 0, sz, cx, 1, sz);
+      nor.push(cx, 0, sz, cx, 0, sz);
+      part.push(1, 1);
+    }
+    for (let k = 0; k < sides; k++) {
+      const a = first + 2 * k, b = first + 2 * ((k + 1) % sides);
+      index.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
+  g.setAttribute('part', new BufferAttribute(new Float32Array(part), 1));
+  g.setIndex(index);
+  g.computeBoundingSphere();
+  return g;
 }
 
-/** Lambert, tinted per tree, darker toward the bottom, shrinking away near the edge of the range. */
+/** Smooth 3D value noise, 0..1 (GLSL). */
+const NOISE_GLSL = /* glsl */ `
+  float treeHash(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+  float treeNoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(treeHash(i), treeHash(i + vec3(1, 0, 0)), f.x), mix(treeHash(i + vec3(0, 1, 0)), treeHash(i + vec3(1, 1, 0)), f.x), f.y),
+      mix(mix(treeHash(i + vec3(0, 0, 1)), treeHash(i + vec3(1, 0, 1)), f.x), mix(treeHash(i + vec3(0, 1, 1)), treeHash(i + vec3(1, 1, 1)), f.x), f.y),
+      f.z);
+  }`;
+
+/** Leaf clumps fade out between these distances, m (before they get small enough to shimmer). */
+const LEAF_NEAR = 150;
+const LEAF_FAR = 700;
+
+/**
+ * Lambert, tinted per tree. The vertex shader shapes each crown by kind (see the top of this file),
+ * darker toward the bottom and shrinking away near the edge of the range; the fragment shader adds
+ * leaf clumps and their bump.
+ */
 function crownMaterial(): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ color: 0xffffff });
   material.name = 'tree crowns';
+  const varyings = 'varying float vCrownY;\nvarying float vTreeKind;\nvarying float vTreePart;\nvarying vec3 vLeaf;';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vCrownY;')
+      .replace('#include <common>', `#include <common>\n${varyings}\nattribute float part;\nfloat treeKind;\n${NOISE_GLSL}`)
+      .replace(
+        '#include <color_vertex>',
+        /* glsl */ `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          // Live oaks carry a negative tint.
+          treeKind = instanceColor.g < 0.0 ? 1.0 : 0.0;
+          vColor.rgb = abs(instanceColor.rgb);
+        #else
+          treeKind = 0.0;
+        #endif
+        vTreeKind = treeKind;
+        vTreePart = part;`,
+      )
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
-        vCrownY = position.y;
         {
           vec3 base = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vec3 seed = vec3(fract(base.x * 0.0131), fract(base.z * 0.0173), fract((base.x - base.z) * 0.0071)) * 40.0;
+          if (part < 0.5) {
+            vec3 dir = normalize(position - vec3(0.0, 0.5, 0.0));
+            if (treeKind > 0.5) {
+              // Live oak: broad lobes, a flatter underside held up on the trunk.
+              float r = 0.5 * (0.72 + 0.5 * treeNoise(dir * 1.7 + seed));
+              transformed = vec3(dir.x * r, 0.56 + dir.y * r * (dir.y < 0.0 ? 0.55 : 0.9), dir.z * r);
+            } else {
+              // Ashe juniper: dense and irregular, tapering to a blunt top, skirted near the ground.
+              float r = 0.5 * (0.78 + 0.4 * treeNoise(dir * 2.6 + seed));
+              float t = 0.5 + 0.5 * dir.y;
+              float taper = mix(1.0, 0.42, smoothstep(0.45, 1.0, t)) * mix(0.78, 1.0, smoothstep(0.0, 0.3, t));
+              transformed = vec3(dir.x * r * taper, 0.5 + dir.y * r, dir.z * r * taper);
+            }
+          } else {
+            // A short thick trunk under an oak; a cedar's is mostly hidden in its skirt.
+            float radius = treeKind > 0.5 ? 0.045 : 0.03;
+            float height = treeKind > 0.5 ? 0.5 : 0.3;
+            transformed = vec3(position.x * radius, position.y * height, position.z * radius);
+          }
+          vCrownY = transformed.y;
+          // Leaf noise in meters around the tree (small numbers: no float trouble far from the origin).
+          vLeaf = mat3(instanceMatrix) * transformed + seed;
           float d = distance(base.xz, cameraPosition.xz);
           transformed *= 1.0 - smoothstep(${(TREE_RADIUS - FADE).toFixed(1)}, ${TREE_RADIUS.toFixed(1)}, d);
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCrownY;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.55, 1.1, clamp(vCrownY, 0.0, 1.0));');
+      .replace('#include <common>', `#include <common>\n${varyings}\n${NOISE_GLSL}`)
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        float leafFade = (1.0 - smoothstep(${LEAF_NEAR.toFixed(1)}, ${LEAF_FAR.toFixed(1)}, length(vViewPosition))) * (1.0 - vTreePart);
+        // Clumps of leaves about 1.5 m across on an oak, 1 m on a cedar, with dark gaps between.
+        float leafScale = vTreeKind > 0.5 ? 0.62 : 0.95;
+        float leaf = 0.65 * treeNoise(vLeaf * leafScale) + 0.35 * treeNoise(vLeaf * leafScale * 2.3 + 7.0);
+        leaf = mix(0.5, smoothstep(0.22, 0.78, leaf), leafFade);
+        diffuseColor.rgb *= mix(0.55, 1.1, clamp(vCrownY, 0.0, 1.0)) * mix(0.62, 1.24, leaf);
+        // Bark: grey-brown.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.07, 0.055), vTreePart);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+        {
+          // Bump the leaf clumps (the standard derivative bump, from the clump noise).
+          vec3 bp = -vViewPosition;
+          vec3 dpx = dFdx(bp), dpy = dFdy(bp);
+          float dhx = dFdx(leaf), dhy = dFdy(leaf);
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+          float det = dot(dpx, r1);
+          vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+          normal = normalize(abs(det) * normal - grad * 0.5 * leafFade);
+        }`,
+      );
   };
-  material.customProgramCacheKey = () => 'tree-crowns-v1';
+  material.customProgramCacheKey = () => 'tree-crowns-v2';
   return material;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TREE_SPACING, TREE_STRIDE, isCanopy, placeTrees, type TileInput } from './trees';
+import { CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, instanceTint, isCanopy, placeTrees, type TileInput } from './trees';
 
 const WOODS = [52, 66, 46];
 const SHADED_WOODS = [34, 40, 41];
@@ -77,5 +77,28 @@ describe('placing trees on a photo tile', () => {
     const north = first.filter(([, , z]) => z < -1872).length;
     expect(north / first.length).toBeGreaterThan(0.35);
     expect(north / first.length).toBeLessThan(0.65);
+  });
+});
+
+describe('cedars and live oaks', () => {
+  it('mixes about six cedars to four live oaks, the oaks broader and lower for their width', () => {
+    const all = trees(placeTrees(tile(() => WOODS), land));
+    const oaks = all.filter((t) => t[9] === LIVE_OAK), cedars = all.filter((t) => t[9] === CEDAR);
+    expect(oaks.length + cedars.length).toBe(all.length);
+    expect(oaks.length / all.length).toBeGreaterThan(0.3);
+    expect(oaks.length / all.length).toBeLessThan(0.5);
+    const mean = (ts: Float32Array[], f: (t: Float32Array) => number) => ts.reduce((a, t) => a + f(t), 0) / ts.length;
+    expect(mean(oaks, (t) => t[3])).toBeGreaterThan(1.3 * mean(cedars, (t) => t[3]));
+    expect(mean(oaks, (t) => t[4] / t[3])).toBeLessThan(mean(cedars, (t) => t[4] / t[3]));
+  });
+
+  it('tells the shader the kind by the sign of the tint, darker and bluer for a cedar', () => {
+    const photo = [52 / 255, 66 / 255, 46 / 255];
+    const entry = (kind: number) => [0, 0, 0, 6, 7, 0, ...photo, kind];
+    const cedar = instanceTint(entry(CEDAR)), oak = instanceTint(entry(LIVE_OAK));
+    expect(cedar.every((v) => v > 0)).toBe(true);
+    expect(oak.every((v) => v < 0)).toBe(true);
+    expect(cedar[0] / cedar[2]).toBeLessThan(oak[0] / oak[2]);
+    expect(cedar[1]).toBeLessThan(-oak[1]);
   });
 });

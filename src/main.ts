@@ -29,7 +29,7 @@ const ctx: GameContext = {
   aircraft,
   input,
   cameraRig: new FlightCameras(input.look, world),
-  hud: new GameHud(hudRoot, input),
+  hud: new GameHud(hudRoot, input, world),
 };
 
 function resize() {

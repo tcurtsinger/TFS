@@ -25,8 +25,11 @@ const FAR_SHARE = 0.35;
 const ROUND_NEAR = 600;
 /** Tile meshes built per frame (each is a few ms). */
 const BUILDS_PER_FRAME = 1;
-/** Crowns are a little lighter than the photo under them, which already holds their shadows. */
-const COLOR_GAIN = 1.25;
+/**
+ * Crowns are a little lighter than the photo under them, which already holds their shadows. Our sun
+ * lights the crowns but not the photo, so this makes up for the light the sun takes off them.
+ */
+const COLOR_GAIN = 1.6;
 
 /** Floats per tree in a TreeSet: x, y, z, width, height, turn, r, g, b (sRGB 0..1). */
 export const TREE_STRIDE = 9;

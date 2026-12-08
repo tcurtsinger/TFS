@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { InstancedMesh, MeshLambertMaterial } from 'three';
 import { GRAPHICS } from '../core/graphics';
 import type { GroundPhotos } from './photos';
-import { CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, instanceTint, isCanopy, placeTrees, type TileInput } from './trees';
+import {
+  CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, crownGeometry, farShare, instanceTint, isCanopy, placeTrees, type TileInput,
+} from './trees';
 
 /** Canopy limits of the NAIP photos (tools/bake-imagery/naip.mjs NAIP_CANOPY). */
 const NAIP = { lum: 105, dark: 80 };
@@ -128,18 +130,21 @@ describe('cedars and live oaks', () => {
 
 describe('trees by graphics level', () => {
   // A row of four 1 km photo tiles of woods (4 m pixels); the camera over the first, so the others
-  // are 0.9, 1.9 and 2.9 km off.
+  // are 0.9, 1.9 and 2.9 km off. The overview (8 m) is woods too: 256 pixels across a 2 km block.
   const px = 256;
   const woods = new Uint8Array(px * px * 4);
   for (let k = 0; k < px * px; k++) woods.set([...WOODS, 255], k * 4);
   const photos = {
     meta: { core: { minX: 0, minZ: 0, tiles: { size: 1024, px, nx: 4, nz: 1 } } },
     tilePixels: () => woods,
+    overviewPixels: (_x: number, _z: number, size: number) => ({ pixels: woods, px: size / 8 }),
   } as unknown as GroundPhotos;
   const camera = { x: 100, y: 400, z: 500 } as never;
+  const nearMeshes = (t: Trees) => (t.group.children as InstancedMesh[]).filter((m) => m.name === 'trees (tile)');
+  const farMeshes = (t: Trees) => (t.group.children as InstancedMesh[]).filter((m) => m.name === 'trees (far block)');
   const grow = (t: Trees) => {
     for (let k = 0; k < 8; k++) t.update(camera);
-    const meshes = t.group.children as InstancedMesh[];
+    const meshes = nearMeshes(t);
     return {
       tiles: meshes.filter((m) => m.count > 0).length,
       nearTriangles: meshes[0].geometry.index!.count / 3,
@@ -166,5 +171,55 @@ describe('trees by graphics level', () => {
     t.setLevel(GRAPHICS.high.trees);
     expect(grow(t)).toEqual(high);
     expect(t.drawn).toBe(drawn);
+  });
+
+  it('adds a far layer of 8-triangle crowns on high, past the near trees, and none on low', () => {
+    const high = new Trees(photos, land, GRAPHICS.high.trees);
+    grow(high);
+    // Two 2 km blocks: the camera's (its far side is 1.9 km off, inside the fade) and the next.
+    expect(farMeshes(high).map((m) => m.geometry.index!.count / 3)).toEqual([8, 8]);
+    expect(high.farDrawn).toBeGreaterThan(1000);
+    const low = new Trees(photos, land, GRAPHICS.low.trees);
+    grow(low);
+    expect(farMeshes(low)).toEqual([]);
+    // Switching to low frees the far blocks; back on high they return.
+    high.setLevel(GRAPHICS.low.trees);
+    grow(high);
+    expect(farMeshes(high)).toEqual([]);
+    high.setLevel(GRAPHICS.high.trees);
+    grow(high);
+    expect(farMeshes(high).length).toBe(2);
+  });
+});
+
+describe('the far layer', () => {
+  it('places fewer, bigger crowns from the 8 m overview, keeping the woods about as full', () => {
+    const near = placeTrees(tile(() => WOODS), land);
+    const far = placeTrees({ ...tile(() => WOODS, 7, 8), spacing: 18, scale: 1.3 }, land);
+    // A quarter of the spots ...
+    expect(far.count / near.count).toBeGreaterThan(0.18);
+    expect(far.count / near.count).toBeLessThan(0.32);
+    // ... with crowns 1.3 times as wide.
+    const width = (s: typeof near) => {
+      let w = 0;
+      for (let k = 0; k < s.count; k++) w += s.data[k * TREE_STRIDE + 3];
+      return w / s.count;
+    };
+    expect(width(far) / width(near)).toBeCloseTo(1.3, 1);
+  });
+
+  it('plants nothing off the photo (pixels with no alpha)', () => {
+    const t = tile(() => WOODS, 7, 8);
+    t.pixels = new Uint8Array(t.pixels.length);
+    expect(placeTrees(t, land).count).toBe(0);
+  });
+
+  it('draws a falling share of each block with distance, and cheap crowns', () => {
+    expect(farShare(2_500, 6_000)).toBe(1);
+    expect(farShare(4_500, 6_000)).toBeLessThan(1);
+    expect(farShare(6_000, 6_000)).toBeCloseTo(0.5);
+    const g = crownGeometry('far');
+    expect(g.index!.count / 3).toBe(8);
+    expect(g.getAttribute('position').count).toBe(6);
   });
 });

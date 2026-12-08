@@ -1,8 +1,8 @@
 /**
  * The real Lake Travis world: baked elevation (core ~20 x 18 km at 16 m around Mansfield Dam and
  * Pace Bend, ring of hills at 64 m out to ~53 x 49 km), aerial photos on the ground (or painted
- * colors), Lake Travis and Lake Austin at their own levels, Mansfield Dam, marina docks, sky, sun
- * and haze.
+ * colors), Lake Travis and Lake Austin at their own levels, Mansfield Dam, marina docks, houses and
+ * buildings, sky, sun and haze.
  */
 import {
   BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshLambertMaterial, Vector3,
@@ -20,6 +20,7 @@ import { buildDam } from './dam';
 import { MANSFIELD_DAM } from './damGeometry';
 import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
+import { Buildings, loadBuildingData, type BuildingData } from './buildings';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
@@ -48,6 +49,8 @@ export class LakeTravisWorld implements World {
   readonly trees: Trees | null;
   /** The marinas' docks, boats and windsocks; their decks are solid. */
   readonly docks: Docks;
+  /** Houses and buildings from OpenStreetMap, solid while shown (null if they didn't load). */
+  readonly buildings: Buildings | null;
   private weather: Pick<Weather, 'windAt'> | null = null;
 
   /**
@@ -61,10 +64,15 @@ export class LakeTravisWorld implements World {
     let terrainDone = 0, photosDone = 0;
     const show = () => report(0.5 * terrainDone + 0.35 * photosDone, terrainDone ? 'Loading aerial photos…' : 'Loading the lake…');
     report(0, 'Loading the lake…');
-    const [terrain, photos] = await Promise.all([
+    const [terrain, photos, buildings] = await Promise.all([
       loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
       GroundPhotos.load(`${base}imagery/`, renderer, (f) => ((photosDone = f), show())).catch((err: unknown) => {
         console.warn('Aerial photos unavailable, painting the ground instead:', err);
+        return null;
+      }),
+      // ~0.9 MB of footprints, while the rest loads.
+      loadBuildingData(`${base}buildings/`).catch((err: unknown) => {
+        console.warn('Buildings unavailable:', err);
         return null;
       }),
     ]);
@@ -73,7 +81,7 @@ export class LakeTravisWorld implements World {
       await photos.preload(at, (f) => report(0.85 + 0.15 * f, 'Loading aerial photos…'));
     }
     report(1, 'Ready');
-    return new LakeTravisWorld(scene, renderer, terrain, photos);
+    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings);
   }
 
   private constructor(
@@ -81,6 +89,7 @@ export class LakeTravisWorld implements World {
     renderer: WebGLRenderer,
     private readonly terrain: Terrain,
     private readonly photos: GroundPhotos | null,
+    buildingData: BuildingData | null,
   ) {
     const { meta, core, ring } = terrain;
     this.root.name = 'world';
@@ -109,16 +118,20 @@ export class LakeTravisWorld implements World {
     if (!travis) throw new Error('terrain: no Lake Travis');
     this.docks = new Docks(MARINA_DOCKS, travis.level, terrain);
     this.root.add(this.docks.group);
+    // Before the trees: they keep off anything structureAt names, roofs included.
+    this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos) : null;
+    if (this.buildings) this.root.add(this.buildings.group);
     this.trees = photos ? new Trees(photos, this) : null;
     if (this.trees) this.root.add(this.trees.group);
     scene.add(this.root);
   }
 
-  /** Ground, lake bottom, dam top or dock deck. */
+  /** Ground, lake bottom, dam top, dock deck or roof. */
   heightAt(x: number, z: number): number {
     const ground = this.terrain.heightAt(x, z);
     const deck = this.docks.deckAt(x, z);
-    return deck > ground ? deck : ground;
+    const roof = this.buildings?.group.visible ? this.buildings.heightAt(x, z) : -Infinity;
+    return Math.max(ground, deck, roof);
   }
 
   /** The lake's level, except under a dock deck (null there: the deck is the surface). */
@@ -132,7 +145,7 @@ export class LakeTravisWorld implements World {
   }
 
   structureAt(x: number, z: number): string | null {
-    return this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z);
+    return this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z) ?? (this.buildings?.group.visible ? this.buildings.nameAt(x, z) : null);
   }
 
   /** The weather the windsocks follow. */
@@ -148,11 +161,17 @@ export class LakeTravisWorld implements World {
   /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */
   setGroundLook(look: 'photos' | 'painted'): void {
     this.ground.setPhotos(look === 'photos');
+    this.buildings?.setPhotos(look === 'photos');
   }
 
   /** Show or hide the trees (they stop updating while hidden). */
   setTrees(on: boolean): void {
     if (this.trees) this.trees.group.visible = on;
+  }
+
+  /** Show or hide the houses and buildings (hidden ones aren't solid either). */
+  setBuildings(on: boolean): void {
+    if (this.buildings) this.buildings.group.visible = on;
   }
 
   /** Whether the aerial photos loaded, and the credit line to show for them. */
@@ -163,6 +182,7 @@ export class LakeTravisWorld implements World {
   update(dt: number, camera: PerspectiveCamera): void {
     this.photos?.update(camera.position);
     if (this.trees?.group.visible) this.trees.update(camera.position);
+    if (this.buildings?.group.visible) this.buildings.update(camera.position);
     this.sky.update(camera.position);
     this.water.update(dt);
     this.docks.update(dt, this.weather);

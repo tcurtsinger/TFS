@@ -88,6 +88,23 @@ from the photo tiles already loaded around the camera (no extra download), withi
 tiles draw rounder crowns and all their trees; farther ones a share, shrinking away at the edge.
 The pause screen's **Trees** switch turns them off on slow graphics cards.
 
+## Buildings
+About 35,000 houses and buildings stand where OpenStreetMap has their footprints (`src/world/buildings.ts`).
+- **Heights:** most footprints here carry a measured height. The rest get one or two storeys for a house, more for big buildings.
+- **Ground:** each building stands on the terrain at its lowest corner, so taller elevation data later needs no rebake.
+- **Roofs:** hipped, or flat on big footprints and where tagged. Their color is the aerial photo right under them, read exactly as the ground reads it (`src/world/photoShader.ts`), so every roof keeps its real look and sharpens with the photos.
+- **Walls:** stone, stucco and brick colors, with rows of windows a storey apart.
+- **Drawing:** one mesh per 1 km photo tile, built near the camera a few milliseconds a frame, within ~3 km. They sink away into the ground at the edge of that range.
+- **Solid:** a crash into one names it ("The floats hit a house").
+- **Left out:** boathouses on the water, and docks left on Lake Travis's dry bed below full pool.
+- **Switch:** the pause screen's **Buildings** switch turns them off.
+
+```
+npm run bake:buildings   # footprints from Overpass, cached in tools/.cache/osm (delete to refresh)
+```
+The bake keeps only footprints and a few tags, simplified to 0.5 m and grouped on the photo tiles, in
+`public/buildings` (~0.9 MB).
+
 ## Marinas
 Each marina's docks are traced from the aerial photos (`src/world/marinaDocks.ts`, built in
 `src/world/docks.ts`): covered and open slips with boats in most of them (sailboats at Austin Yacht
@@ -100,3 +117,4 @@ hitting one crash with its name, and every landing lane the challenges can pick 
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.
 Aerial photos and Mansfield Dam's line: USDA, USGS The National Map: Orthoimagery (public domain).
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.
+Buildings (`public/buildings`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).

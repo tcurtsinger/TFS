@@ -120,3 +120,17 @@
 .menu .sound { display: inline-flex; align-items: center; gap: 8px; }
 .menu .sound input[type="range"] { width: 110px; accent-color: #fbbf24; }
 .menu .sound .seg button { min-width: 56px; }
+
+/* ---- moving map ---- */
+.ghud .map-inset {
+  position: absolute; left: 30px; top: 30px; border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.35); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); opacity: 0.94;
+}
+.ghud .map-full {
+  position: absolute; left: 430px; top: 112px; display: none; padding: 10px; border-radius: 18px;
+  background: rgba(15, 22, 32, 0.88); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+.ghud .map-full.on { display: block; }
+.ghud .map-full canvas { display: block; border-radius: 10px; }
+.ghud .map-title { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 4px 8px; font: 700 16px/1 var(--ui-font); color: #fff; }
+.ghud .map-title span { font: 500 13px/1 var(--ui-font); color: #94a3b8; }

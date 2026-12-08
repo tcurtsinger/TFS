@@ -18,6 +18,7 @@ npm test           # automated checks
 | Throttle | R more, F less (or +/−) | RB more, LB less |
 | Pitch trim | T nose down, G nose up | D-pad ↑ nose down, ↓ nose up |
 | Camera | C: chase → cockpit → orbit; drag to look, wheel to zoom | Y; right stick to look, click to recentre |
+| Map | M: full map (a small one is always in the corner) | X |
 | Pause · Reset | Esc or P · Backspace | Menu · View |
 
 ## Layout

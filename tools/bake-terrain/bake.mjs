@@ -63,7 +63,8 @@ const LAKES = [
   },
   // `below` stays small: downstream of Tom Miller Dam the river and Austin itself are lower still.
   // Below the dam Lake Austin is a gorge narrower than a cell, smeared upward in the data, so a
-  // channel is traced along the lowest path from the dam's foot down to the lake's flat surface.
+  // channel is traced along the lowest path from the dam's foot down to the lake's flat surface
+  // (in the lidar it then takes in the river's own flat surface along the way).
   {
     // Held at 492.8 ft: the lidar has most of it flat at 149.99 m, a stretch near the seed at 146.92 m
     // (flown on another day, drawn down), which the fill takes in too.
@@ -168,6 +169,10 @@ async function main() {
       // widen the lake by a cell into low neighbours so it stays one ribbon, not a row of beads.
       if (name === 'ring') n += dilate(grid, h, water, lake.id, level + RING_WIDEN);
       for (const from of lake.channels ?? []) n += traceChannel(grid, h, water, from, lake.id, level);
+      // The lidar holds the river below the dam as its own flat surface, wider than the channel and
+      // apart from the rest of the lake within the grid (it leaves the core and comes back): take
+      // in what the channel reaches.
+      if (lake.channels && grid.lidar) n += spread(grid, h, water, lake.id, lo, hi);
       if (lake.fullPool > level + 0.01) markBanks(grid, h, water, lake.id, lo, lake.fullPool);
       carveBottom(grid, h, water, lake, level);
       // After the fill, so the lowered ground below the dam can't join this lake.
@@ -358,6 +363,31 @@ function floodFill(grid, h, mask, start, id, lo, hi) {
         if (!mask[m] && h[m] >= lo && h[m] <= hi) {
           mask[m] = id;
           stack.push(m);
+        }
+      }
+    }
+  }
+  return n;
+}
+
+/** Widen a lake's cells into connected unclaimed ones with lo <= h <= hi; returns the cells added. */
+function spread(grid, h, water, id, lo, hi) {
+  const { nx, nz } = grid;
+  const stack = [];
+  for (let k = 0; k < water.length; k++) if (water[k] === id) stack.push(k);
+  let n = 0;
+  while (stack.length) {
+    const k = stack.pop();
+    const i = k % nx, j = (k - i) / nx;
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
+        const m = b * nx + a;
+        if (!water[m] && h[m] >= lo && h[m] <= hi) {
+          water[m] = id;
+          stack.push(m);
+          n++;
         }
       }
     }

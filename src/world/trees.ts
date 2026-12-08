@@ -13,7 +13,7 @@
  */
 import {
   BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedBufferAttribute,
-  InstancedMesh, MeshLambertMaterial, Vector2, type Vector3,
+  InstancedMesh, MeshLambertMaterial, OctahedronGeometry, Vector2, type Material, type Vector3,
 } from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { World } from '../core/contracts';
@@ -39,6 +39,19 @@ const FAR_SHARE = 0.35;
 const ROUND_NEAR = 600;
 /** Tile meshes built per frame (each is a few ms). */
 const BUILDS_PER_FRAME = 1;
+/**
+ * The far layer, past the range out to the graphics level's `far`: cheap crowns (8 triangles) placed
+ * from the 8 m overview photo every FAR_SPACING m, FAR_SCALE times the size so the woods stay as
+ * full, in blocks of FAR_BLOCK x FAR_BLOCK photo tiles (one draw call each). They grow in where the
+ * near trees shrink away, and shrink away themselves over the last FAR_FADE m; past FAR_NEAR, blocks
+ * draw a falling share of their trees, down to FAR_LAST_SHARE at the far edge.
+ */
+const FAR_SPACING = 18;
+const FAR_SCALE = 1.3;
+const FAR_BLOCK = 2;
+const FAR_FADE = 1_000;
+const FAR_NEAR = 3_000;
+const FAR_LAST_SHARE = 0.5;
 /**
  * Crowns are a little lighter than the photo under them, which already holds their shadows. Our sun
  * lights the crowns but not the photo, so this makes up for the light the sun takes off them.
@@ -94,20 +107,27 @@ export interface TileInput {
   seed: number;
   /** How dark canopy is in these photos (USGS_CANOPY if not given). */
   canopy?: CanopyLimits;
+  /** Meters between tree spots (TREE_SPACING if not given), and a size factor for the crowns. */
+  spacing?: number;
+  scale?: number;
 }
 
-/** Place the trees of one photo tile. Skips water, built structures and anything not canopy. */
+/**
+ * Place the trees of one photo tile. Skips water, built structures, pixels off the photo (alpha 0)
+ * and anything not canopy.
+ */
 export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>): TreeSet {
   const { pixels, px, x0, z0, size, seed } = tile;
+  const spacing = tile.spacing ?? TREE_SPACING;
   const m = size / px; // meters per pixel
-  const n = Math.floor(size / TREE_SPACING);
+  const n = Math.floor(size / spacing);
   const found: number[] = [];
   const ranks: number[] = [];
   for (let cj = 0; cj < n; cj++) {
     for (let ci = 0; ci < n; ci++) {
       const h1 = hash(seed, ci, cj, 1), h2 = hash(seed, ci, cj, 2), h3 = hash(seed, ci, cj, 3), h4 = hash(seed, ci, cj, 4);
-      const x = x0 + (ci + 0.15 + 0.7 * h1) * TREE_SPACING;
-      const z = z0 + (cj + 0.15 + 0.7 * h2) * TREE_SPACING;
+      const x = x0 + (ci + 0.15 + 0.7 * h1) * spacing;
+      const z = z0 + (cj + 0.15 + 0.7 * h2) * spacing;
       // Canopy share and mean canopy color over 3 x 3 patches of 4 m (12 m) around the spot: a
       // patch is one pixel of 4 m photos, or the mean of the pixels in it of sharper ones.
       const step = Math.max(1, Math.round(PATCH / m));
@@ -121,6 +141,7 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
               const a = pi + di * step + u, c = pj + dj * step + v;
               if (a < 0 || c < 0 || a >= px || c >= px) continue;
               const k = (c * px + a) * 4;
+              if (pixels[k + 3] === 0) continue;
               r += pixels[k]; g += pixels[k + 1]; b += pixels[k + 2]; n++;
             }
           }
@@ -138,7 +159,7 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
       // Live oak: broad and rounded; cedar: narrower and taller for its width. About 6 in 10 are
       // cedar. Crowns are bigger where the woods are thick, so the canopy closes up there.
       const oak = h4 < 0.4;
-      const s = (0.75 + 0.5 * hash(seed, ci, cj, 5)) * (0.8 + 0.4 * share);
+      const s = (0.75 + 0.5 * hash(seed, ci, cj, 5)) * (0.8 + 0.4 * share) * (tile.scale ?? 1);
       const width = (oak ? 10.5 : 6.5) * s, height = (oak ? 7 : 7.5) * s;
       found.push(
         x, world.heightAt(x, z) - 0.4, z, width, height, hash(seed, ci, cj, 6) * Math.PI * 2,
@@ -184,6 +205,13 @@ export class Trees {
   private readonly material: MeshLambertMaterial;
   private readonly range: { value: Vector2 };
   private radius = 0;
+  /** The far layer: its blocks, crowns and material (no leaf clumps), and its reach (0: none). */
+  private readonly farBlocks = new Map<number, Block>();
+  private readonly farCrown = crownGeometry('far');
+  private readonly farMaterial: MeshLambertMaterial;
+  private readonly farRange: { value: Vector2 };
+  private readonly farGrow: { value: Vector2 };
+  private far = 0;
 
   constructor(
     private readonly photos: GroundPhotos,
@@ -191,7 +219,9 @@ export class Trees {
     level: GraphicsLevel['trees'] = GRAPHICS.high.trees,
   ) {
     this.group.name = 'trees';
-    ({ material: this.material, range: this.range } = crownMaterial());
+    ({ material: this.material, range: this.range } = crownMaterial(true));
+    ({ material: this.farMaterial, range: this.farRange, grow: this.farGrow } = crownMaterial(false));
+    this.farMaterial.name = 'tree crowns (far)';
     this.round = this.crowns[level.nearDetail];
     this.setLevel(level);
   }
@@ -207,20 +237,38 @@ export class Trees {
       else delete this.material.defines!.TREE_LEAVES;
       this.material.needsUpdate = true;
     }
+    // The far layer grows in where the near trees shrink away.
+    this.far = level.far > level.radius ? level.far : 0;
+    this.farRange.value.set(this.far - FAR_FADE, this.far);
+    this.farGrow.value.set(level.radius - FADE, level.radius);
+    if (!this.far) {
+      for (const b of this.farBlocks.values()) {
+        this.group.remove(b.mesh);
+        b.mesh.dispose();
+      }
+      this.farBlocks.clear();
+    }
     // The next update gives near tiles the new crowns, and shares and drops tiles by the new range.
   }
 
   /** Triangles in the crowns drawn now, before culling (for checks). */
   get triangles(): number {
     let n = 0;
-    for (const b of this.blocks.values()) n += (b.mesh.count * b.mesh.geometry.index!.count) / 3;
+    for (const b of [...this.blocks.values(), ...this.farBlocks.values()]) n += (b.mesh.count * b.mesh.geometry.index!.count) / 3;
     return n;
   }
 
-  /** Trees drawn now (for checks). */
+  /** Trees drawn now, near ones (for checks). */
   get drawn(): number {
     let n = 0;
     for (const b of this.blocks.values()) n += b.mesh.count;
+    return n;
+  }
+
+  /** Far-layer trees drawn now (for checks). */
+  get farDrawn(): number {
+    let n = 0;
+    for (const b of this.farBlocks.values()) n += b.mesh.count;
     return n;
   }
 
@@ -270,17 +318,65 @@ export class Trees {
       this.group.add(mesh);
       built++;
     }
+    this.updateFar(camera, built === 0);
+  }
+
+  /** The far layer: share out the blocks in reach, and build the nearest missing one if `build`. */
+  private updateFar(camera: Vector3, build: boolean): void {
+    if (!this.far) return;
+    const { minX, minZ, tiles } = this.photos.meta.core;
+    const size = tiles.size * FAR_BLOCK;
+    const nbx = Math.ceil(tiles.nx / FAR_BLOCK), nbz = Math.ceil(tiles.nz / FAR_BLOCK);
+    const far = this.far, from = this.radius - FADE;
+    for (const [key, b] of this.farBlocks) {
+      if (Math.hypot(b.cx - camera.x, b.cz - camera.z) > far + size + 500) {
+        this.group.remove(b.mesh);
+        b.mesh.dispose();
+        this.farBlocks.delete(key);
+      } else b.mesh.count = 0;
+    }
+    let next: { key: number; x: number; z: number; d: number } | null = null;
+    const i0 = Math.max(0, Math.floor((camera.x - far - minX) / size)), i1 = Math.min(nbx - 1, Math.floor((camera.x + far - minX) / size));
+    const j0 = Math.max(0, Math.floor((camera.z - far - minZ) / size)), j1 = Math.min(nbz - 1, Math.floor((camera.z + far - minZ) / size));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const x = minX + i * size, z = minZ + j * size;
+        const dx = Math.max(x - camera.x, 0, camera.x - x - size), dz = Math.max(z - camera.z, 0, camera.z - z - size);
+        const d = Math.hypot(dx, dz);
+        const reach = Math.hypot(Math.max(camera.x - x, x + size - camera.x), Math.max(camera.z - z, z + size - camera.z));
+        // Past the far edge, or all of it still inside the near trees' range.
+        if (d > far || reach < from) continue;
+        const key = j * nbx + i;
+        const block = this.farBlocks.get(key);
+        if (block) block.mesh.count = Math.ceil(block.trees * farShare(d, far));
+        else if (build && (!next || d < next.d)) next = { key, x, z, d };
+      }
+    }
+    if (!next) return;
+    const photo = this.photos.overviewPixels(next.x, next.z, size);
+    if (!photo) return;
+    const set = placeTrees({
+      pixels: photo.pixels, px: photo.px, x0: next.x, z0: next.z, size, seed: 100_003 + next.key,
+      canopy: this.photos.meta.canopy, spacing: FAR_SPACING, scale: FAR_SCALE,
+    }, this.world);
+    const mesh = this.instances(set, this.farCrown, this.farMaterial);
+    mesh.name = 'trees (far block)';
+    mesh.count = Math.ceil(set.count * farShare(next.d, far));
+    this.farBlocks.set(next.key, { mesh, trees: set.count, cx: next.x + size / 2, cz: next.z + size / 2 });
+    this.group.add(mesh);
   }
 
   dispose(): void {
-    for (const b of this.blocks.values()) b.mesh.dispose();
+    for (const b of [...this.blocks.values(), ...this.farBlocks.values()]) b.mesh.dispose();
     this.blocks.clear();
-    for (const g of this.crowns) g.dispose();
+    this.farBlocks.clear();
+    for (const g of [...this.crowns, this.farCrown]) g.dispose();
     this.material.dispose();
+    this.farMaterial.dispose();
   }
 
-  private instances(set: TreeSet, geometry: BufferGeometry): InstancedMesh {
-    const mesh = new InstancedMesh(geometry, this.material, Math.max(1, set.count));
+  private instances(set: TreeSet, geometry: BufferGeometry, material: Material = this.material): InstancedMesh {
+    const mesh = new InstancedMesh(geometry, material, Math.max(1, set.count));
     mesh.name = 'trees (tile)';
     const mat = mesh.instanceMatrix.array as Float32Array;
     const colors = new Float32Array(Math.max(1, set.count) * 3);
@@ -306,13 +402,20 @@ function share(d: number, radius: number): number {
   return d <= NEAR ? 1 : 1 - (1 - FAR_SHARE) * smoothstep(NEAR, radius, d);
 }
 
+/** Share of a far block's trees drawn at distance `d`, with the far layer out to `far`. */
+export function farShare(d: number, far: number): number {
+  return d <= FAR_NEAR ? 1 : 1 - (1 - FAR_LAST_SHARE) * smoothstep(FAR_NEAR, far, d);
+}
+
 /**
- * A unit crown, 1 m wide and standing on y = 0, for the shader to shape: a ball (20, 80 or 180 triangles)
- * around (0, 0.5, 0) with normals pointing out from its middle, and for near trees a six-sided trunk
- * from y = 0 to 1 and radius 1 (the shader sizes it by kind). `part` is 0 on the crown, 1 on the trunk.
+ * A unit crown, 1 m wide and standing on y = 0, for the shader to shape: a ball (20, 80 or 180
+ * triangles; 8 for the far layer) around (0, 0.5, 0) with normals pointing out from its middle, and
+ * for near trees a six-sided trunk from y = 0 to 1 and radius 1 (the shader sizes it by kind).
+ * `part` is 0 on the crown, 1 on the trunk.
  */
-function crownGeometry(detail: 0 | 1 | 2): BufferGeometry {
-  const ball = mergeVertices(new IcosahedronGeometry(0.5, detail).deleteAttribute('normal').deleteAttribute('uv'));
+export function crownGeometry(detail: 0 | 1 | 2 | 'far'): BufferGeometry {
+  const shape = detail === 'far' ? new OctahedronGeometry(0.5, 0) : new IcosahedronGeometry(0.5, detail);
+  const ball = mergeVertices(shape.deleteAttribute('normal').deleteAttribute('uv'));
   const bp = ball.getAttribute('position') as BufferAttribute;
   const bi = ball.getIndex()!;
   const pos: number[] = [], nor: number[] = [], part: number[] = [], index: number[] = [];
@@ -323,7 +426,7 @@ function crownGeometry(detail: 0 | 1 | 2): BufferGeometry {
     part.push(0);
   }
   for (let k = 0; k < bi.count; k++) index.push(bi.getX(k));
-  if (detail) {
+  if (detail === 1 || detail === 2) {
     const sides = 6, first = pos.length / 3;
     for (let k = 0; k < sides; k++) {
       const a = (2 * Math.PI * k) / sides, cx = Math.cos(a), sz = Math.sin(a);
@@ -367,19 +470,23 @@ const LEAF_FAR = 700;
 
 /**
  * Lambert, tinted per tree. The vertex shader shapes each crown by kind (see the top of this file),
- * darker toward the bottom and shrinking away near the edge of the range (`range`: where it starts
- * and ends, m); with TREE_LEAVES defined, the fragment shader adds leaf clumps and their bump.
+ * darker toward the bottom, growing in over `grow` (where it starts and ends, m; the far layer's,
+ * where the near trees shrink away) and shrinking away over `range`; with `leaves` (TREE_LEAVES
+ * defined), the fragment shader adds leaf clumps and their bump.
  */
-function crownMaterial(): { material: MeshLambertMaterial; range: { value: Vector2 } } {
+function crownMaterial(leaves: boolean): { material: MeshLambertMaterial; range: { value: Vector2 }; grow: { value: Vector2 } } {
   const material = new MeshLambertMaterial({ color: 0xffffff });
   material.name = 'tree crowns';
-  material.defines = { TREE_LEAVES: '' };
+  material.defines = leaves ? { TREE_LEAVES: '' } : {};
   const range = { value: new Vector2() };
+  // Fully grown from the camera out, unless set.
+  const grow = { value: new Vector2(-2, -1) };
   const varyings = 'varying float vCrownY;\nvarying float vTreeKind;\nvarying float vTreePart;\nvarying vec3 vLeaf;';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.treeRange = range;
+    shader.uniforms.treeGrow = grow;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${varyings}\nattribute float part;\nuniform vec2 treeRange;\nfloat treeKind;\n${NOISE_GLSL}`)
+      .replace('#include <common>', `#include <common>\n${varyings}\nattribute float part;\nuniform vec2 treeRange;\nuniform vec2 treeGrow;\nfloat treeKind;\n${NOISE_GLSL}`)
       .replace(
         '#include <color_vertex>',
         /* glsl */ `#include <color_vertex>
@@ -422,7 +529,7 @@ function crownMaterial(): { material: MeshLambertMaterial; range: { value: Vecto
           // Leaf noise in meters around the tree (small numbers: no float trouble far from the origin).
           vLeaf = mat3(instanceMatrix) * transformed + seed;
           float d = distance(base.xz, cameraPosition.xz);
-          transformed *= 1.0 - smoothstep(treeRange.x, treeRange.y, d);
+          transformed *= (1.0 - smoothstep(treeRange.x, treeRange.y, d)) * smoothstep(treeGrow.x, treeGrow.y, d);
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -461,8 +568,8 @@ function crownMaterial(): { material: MeshLambertMaterial; range: { value: Vecto
         #endif`,
       );
   };
-  material.customProgramCacheKey = () => 'tree-crowns-v2';
-  return { material, range };
+  material.customProgramCacheKey = () => 'tree-crowns-v3';
+  return { material, range, grow };
 }
 
 function smoothstep(e0: number, e1: number, v: number): number {

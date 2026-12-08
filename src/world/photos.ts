@@ -368,6 +368,21 @@ export class GroundPhotos {
     return this.detail.pixels(i, j);
   }
 
+  /**
+   * The overview photo's pixels (8 m) over a square of `size` m from (x0, z0), as RGBA with row 0 at
+   * the north edge; pixels off the photo have alpha 0. Null where there's no canvas (tests).
+   */
+  overviewPixels(x0: number, z0: number, size: number): { pixels: Uint8ClampedArray; px: number } | null {
+    if (typeof OffscreenCanvas === 'undefined') return null;
+    const { minX, minZ, maxX, overview } = this.meta.core;
+    const m = (maxX - minX) / overview.width;
+    const px = Math.round(size / m);
+    const ctx = new OffscreenCanvas(px, px).getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(this.overview.image as ImageBitmap, Math.round((x0 - minX) / m), Math.round((z0 - minZ) / m), px, px, 0, 0, px, px);
+    return { pixels: ctx.getImageData(0, 0, px, px).data, px };
+  }
+
   /** Detail tiles in use (for checks). */
   get loadedTiles(): number {
     return this.detail.loaded;

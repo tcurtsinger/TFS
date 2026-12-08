@@ -52,6 +52,7 @@ export class PauseMenu {
         <div class="settings">
           <span>Speed<span class="seg" data-units><button data-v="kn">knots</button><button data-v="mph">mph</button></span></span>
           <span>Pitch<span class="seg" data-pitch><button data-v="normal">normal</button><button data-v="inverted">inverted</button></span></span>
+          <span class="sound">Sound<input type="range" min="0" max="100" step="5" aria-label="Volume" data-volume><span class="seg"><button data-mute aria-pressed="false">mute</button></span></span>
           <span class="pad" data-pad><i></i><span data-pad-text></span></span>
         </div>
       </div>`;
@@ -75,6 +76,16 @@ export class PauseMenu {
         settings.invertPitch = v === 'inverted';
         this.saveAndSync();
       }
+    });
+    const volume = this.q<HTMLInputElement>('[data-volume]');
+    volume.addEventListener('input', () => {
+      settings.volume = Number(volume.value) / 100;
+      settings.muted = false;
+      this.saveAndSync();
+    });
+    this.q('[data-mute]').addEventListener('click', () => {
+      settings.muted = !settings.muted;
+      this.saveAndSync();
     });
     this.syncSettings();
   }
@@ -123,6 +134,8 @@ export class PauseMenu {
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.v === 'inverted') === settings.invertPitch));
     }
     this.q('[data-pitch-note]').textContent = settings.invertPitch ? '↑ = nose up' : '↑ = nose down';
+    this.q<HTMLInputElement>('[data-volume]').value = String(Math.round(settings.volume * 100));
+    this.q('[data-mute]').setAttribute('aria-pressed', String(settings.muted));
   }
 
   private q<T extends HTMLElement = HTMLElement>(sel: string): T {

@@ -9,7 +9,6 @@
  *   Rudder   Q/E                     LT/RT
  *   Throttle R more, F less (or +/-) RB more, LB less
  *   Trim     T nose down, G nose up  D-pad up nose down, down nose up
- *   Brake    B (water rudder)        B
  *   Camera   C                       Y
  *   Look     drag mouse, wheel zoom  Right stick, click to recentre
  *   Pause    Esc or P                Menu (Start)
@@ -51,7 +50,7 @@ const EXPO = 0.35;
 
 const GAME_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace',
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyB', 'KeyC', 'KeyP',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyC', 'KeyP',
 ]);
 
 const enum Pad {
@@ -163,7 +162,6 @@ export class GameInput implements Input {
 
     let throttleDir = key('KeyR', 'Equal', 'NumpadAdd') - key('KeyF', 'Minus', 'NumpadSubtract');
     let trimDir = key('KeyG') - key('KeyT');
-    let brake = key('KeyB');
     let padPitch = 0;
     let padRoll = 0;
     let padYaw = 0;
@@ -190,7 +188,6 @@ export class GameInput implements Input {
       padYaw = bv(Pad.RT) - bv(Pad.LT);
       throttleDir += (b(Pad.RB) ? 1 : 0) - (b(Pad.LB) ? 1 : 0);
       trimDir += (b(Pad.Down) ? 1 : 0) - (b(Pad.Up) ? 1 : 0);
-      brake = Math.max(brake, bv(Pad.B));
       this.look.stickX = ax(2);
       this.look.stickY = ax(3);
       this.look.recenter = edge(Pad.RStick);
@@ -209,7 +206,7 @@ export class GameInput implements Input {
     c.roll = clamp(this.keyRoll + padRoll, -1, 1);
     c.yaw = clamp(this.keyYaw + padYaw, -1, 1);
     c.throttle = clamp(c.throttle + clamp(throttleDir, -1, 1) * THROTTLE_RATE * dt, 0, 1);
-    c.brake = clamp(brake, 0, 1);
+    c.brake = 0; // unbound: the flight model steers the water rudders from yaw
 
     // ---- actions (one frame only) ----
     const a = this.actions;

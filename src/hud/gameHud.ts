@@ -36,8 +36,9 @@ export class GameHud implements Hud {
       `HDG  ${String(hdg).padStart(3, '0')}`,
       `THR  ${(s.throttle * 100).toFixed(0)}%  ${s.rpm.toFixed(0)} rpm  FUEL ${(s.fuel * 100).toFixed(0)}%`,
       `TRIM ${trim > 0 ? '+' : ''}${trim}%`,
+      s.onGround ? 'ON WATER' : '',
       s.stallWarning ? 'STALL' : '',
-      s.crashed ? 'CRASHED: press Backspace' : '',
+      s.crashed ? `CRASHED: ${s.crashReason}. Press Backspace to fly again` : '',
       `${info.cameraMode}  ${info.fps.toFixed(0)} fps`,
     ]
       .filter(Boolean)

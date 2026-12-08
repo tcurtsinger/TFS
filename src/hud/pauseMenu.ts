@@ -12,7 +12,6 @@ const KEYBOARD: [string, string][] = [
   ['Rudder', '<kbd>Q</kbd><kbd>E</kbd>'],
   ['Throttle', '<kbd>R</kbd> more <kbd>F</kbd> less'],
   ['Pitch trim', '<kbd>T</kbd> nose down <kbd>G</kbd> nose up'],
-  ['Water rudder', '<kbd>B</kbd> hold'],
   ['Camera', '<kbd>C</kbd> change · drag to look · scroll to zoom'],
   ['Pause · Reset', '<kbd>Esc</kbd> or <kbd>P</kbd> · <kbd>⌫</kbd>'],
 ];
@@ -21,7 +20,6 @@ const GAMEPAD: [string, string][] = [
   ['Rudder', '<kbd>LT</kbd><kbd>RT</kbd>'],
   ['Throttle', '<kbd>RB</kbd> more <kbd>LB</kbd> less'],
   ['Pitch trim', 'D-pad <kbd>↑</kbd> nose down <kbd>↓</kbd> nose up'],
-  ['Water rudder', '<kbd>B</kbd> hold'],
   ['Look', 'Right stick · click to recentre'],
   ['Camera', '<kbd>Y</kbd>'],
   ['Pause · Reset', '<kbd>Menu</kbd> · <kbd>View</kbd>'],

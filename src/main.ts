@@ -2,7 +2,7 @@ import { Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'thr
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { PlaceholderWorld } from './world/placeholderWorld';
-import { PlaceholderAircraft } from './aircraft/placeholderAircraft';
+import { FloatUltralight } from './aircraft/floatUltralight';
 import { GameInput } from './input/gameInput';
 import { FlightCameras } from './camera/flightCameras';
 import { GameHud } from './hud/gameHud';
@@ -19,7 +19,7 @@ app.appendChild(renderer.domElement);
 
 const scene = new Scene();
 const world = new PlaceholderWorld(scene);
-const aircraft = new PlaceholderAircraft(world);
+const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
 const input = new GameInput(renderer.domElement);

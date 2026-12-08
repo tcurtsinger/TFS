@@ -75,6 +75,8 @@ export interface AircraftState {
   /** Touching water or ground (floats). */
   onGround: boolean;
   crashed: boolean;
+  /** Why it crashed, for the HUD ('' when not crashed). */
+  crashReason: string;
 }
 
 export interface Aircraft {

@@ -7,10 +7,18 @@
  * the photo's own colors, with only a touch of relief from our sun so the hills still read with the
  * trees and the aircraft, which our sun lights. (Like everything else they go through the tone
  * mapping, which leaves the photo's mid-tones about where they are and deepens its shadows a little.)
+ *
+ * Along the lakes (with a shore map, shoreShader.ts) the ground is wet: darker in a ragged band up to
+ * WET_BAND m from the waterline, and darker still under the water, fading out where a pixel is wider
+ * than the band would show.
  */
 import { MeshLambertMaterial } from 'three';
 import type { GroundPhotos } from './photos';
 import { GROUND_PHOTO_GLSL, photoLightGlsl, photoUniforms } from './photoShader';
+import { SHORE_GLSL, type ShoreUniforms } from './shoreShader';
+
+/** The wet band's width on the bank, m from the waterline. */
+const WET_BAND = 1.6;
 
 export interface TerrainMaterial {
   material: MeshLambertMaterial;
@@ -18,13 +26,14 @@ export interface TerrainMaterial {
   setPhotos(on: boolean): void;
 }
 
-export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
+export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUniforms): TerrainMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.name = 'terrain';
   const uniforms = photoUniforms(photos);
 
   material.onBeforeCompile = (shader) => {
     if (photos) Object.assign(shader.uniforms, uniforms);
+    if (shore) Object.assign(shader.uniforms, shore);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainPos;')
       .replace(
@@ -49,7 +58,10 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
             mix(terrainHash(mod(i + vec2(0.0, 1.0), 1024.0)), terrainHash(mod(i + vec2(1.0, 1.0), 1024.0)), u.x),
             u.y);
         }
-        ${GROUND_PHOTO_GLSL}`,
+        ${GROUND_PHOTO_GLSL}
+        #ifdef SHORE_MAP
+        ${SHORE_GLSL}
+        #endif`,
       )
       .replace(
         '#include <color_fragment>',
@@ -66,7 +78,25 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
           float d = terrainNoise(p / 5.0) * 0.45 + terrainNoise(p / 17.0) * 0.35 + terrainNoise(p / 61.0) * 0.2;
           float fade = smoothstep(600.0, 2500.0, distance(vTerrainPos, cameraPosition));
           diffuseColor.rgb *= mix(1.0 + (0.56 * d - 0.28) * detailStrength, 1.0, fade);
-        }`,
+        }
+        #ifdef SHORE_MAP
+        {
+          // Ground covered by one pixel, m (before any branch: derivatives need every pixel).
+          vec2 shorePx = fwidth(vTerrainPos.xz);
+          float shown = 1.0 - smoothstep(0.7, 2.5, max(shorePx.x, shorePx.y));
+          float sd = shoreDistance(vTerrainPos.xz, 1000.0);
+          // Ragged, not ruled: the splash line wanders a little along the bank.
+          float rag = (terrainNoise(vTerrainPos.xz / 1.3) - 0.5) * 0.7 + (terrainNoise(vTerrainPos.xz / 5.0) - 0.5) * 0.6;
+          float wet = 1.0 - smoothstep(0.35 * ${WET_BAND.toFixed(2)}, ${WET_BAND.toFixed(2)}, sd + rag);
+          float under = 1.0 - smoothstep(-0.6, 0.0, sd);
+          vec3 c = diffuseColor.rgb;
+          // Wet rock and soil: darker, a little richer in colour; the bed darker and greener still.
+          float l = dot(c, vec3(0.299, 0.587, 0.114));
+          vec3 damp = mix(vec3(l), c, 1.25) * 0.68;
+          vec3 bed = mix(vec3(l), c, 0.8) * vec3(0.5, 0.56, 0.52);
+          diffuseColor.rgb = mix(c, mix(damp, bed, under), wet * shown);
+        }
+        #endif`,
       );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
@@ -74,9 +104,10 @@ export function terrainMaterial(photos: GroundPhotos | null): TerrainMaterial {
       #include <opaque_fragment>`,
     );
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
+    if (shore) shader.defines = { ...shader.defines, SHORE_MAP: '' };
   };
   // Same program for every terrain chunk; tell three.js the shader differs from plain Lambert.
-  material.customProgramCacheKey = () => (photos ? 'terrain-photos-v2' : 'terrain-detail-v1');
+  material.customProgramCacheKey = () => `${photos ? 'terrain-photos-v2' : 'terrain-detail-v1'}${shore ? '-shore-v1' : ''}`;
   return {
     material,
     setPhotos(on: boolean) {

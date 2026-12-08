@@ -131,6 +131,29 @@ npm run bake:buildings   # footprints from Overpass, cached in tools/.cache/osm 
 The bake keeps only footprints and a few tags, simplified to 0.5 m and grouped on the photo tiles, in
 `public/buildings` (~0.9 MB).
 
+## Roads
+About 1,700 km of roads from OpenStreetMap are painted onto the ground of the detailed area (`src/world/roads.ts`, `src/world/roadShader.ts`).
+- **Which:** highways down to residential streets, plus service roads to marinas and parking (no driveways, tracks or paths).
+- **Widths:** OSM's `width` where it's tagged, else lanes x a lane width plus shoulders by class. Streets come out about 6 m, two-lane roads 8 m and RR 620 about 19-23 m, as measured on the 2019 state photos.
+- **Surface:** OSM's `surface` where it's set. Otherwise the bake reads the January 2019 Texas state photos at 1 m along each road: grey is asphalt, warm and bright is caliche or gravel, and samples under trees are skipped.
+- **Markings:** main roads get white edge lines, a double yellow centre line (or a centre turn lane on five-lane stretches) and white dashed lane lines. Streets and unpaved roads get none.
+- **Drawing:** in the ground's shader, not as meshes, so roads lie exactly on the terrain at every level of detail and add no draw calls.
+  - Each pixel looks up its 16 m cell and the few road pieces stored there.
+  - Edges are anti-aliased by the pixel's width across the road.
+  - Lines fade out from a few hundred metres, and the roads give way to the photo from high up.
+  - The asphalt keeps the photo's light and shade (tree shadows, cars).
+  - On the painted ground setting the roads show too.
+- **Left out:**
+  - Bridges and tunnels (decks come later).
+  - Unpaved streets imported from the US Census map that nobody has checked. Those were found 3-9 m off their real place, and the photo shows them anyway.
+- **Trees:** no tree stands on a painted road or within 1 m of its edge.
+- **Switch:** the pause screen's **Roads** switch turns the paint off.
+
+```
+npm run bake:roads   # roads from Overpass (cached in tools/.cache/osm), surfaces from the state photos (cached in tools/.cache/stratmap-roads)
+```
+`public/roads` (~270 KB).
+
 ## Boats
 About 56 boats are on the lakes (`src/world/boats.ts`).
 - **Ski and wake boats:** long runs at 20–33 kn across the open reaches near their home, some towing a water-skier. A few run on Lake Austin.
@@ -161,4 +184,5 @@ Elevation: USGS 3DEP 1 m lidar DEM, TX Central B1 2017 (detailed area), via The 
 Lake levels on the survey dates: Texas Water Development Board, Water Data for Texas.
 Aerial photos: USDA NAIP 2022, via USGS The National Map (sharp set); USDA, USGS The National Map: Orthoimagery (committed set and Mansfield Dam's line). Public domain.
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.
-Buildings (`public/buildings`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
+Buildings (`public/buildings`) and roads (`public/roads`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
+Road surfaces read from TxGIO StratMap 2019 CapArea orthoimagery (Texas Geographic Information Office), CC0.

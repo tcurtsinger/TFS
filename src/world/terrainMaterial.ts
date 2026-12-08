@@ -8,6 +8,9 @@
  * trees and the aircraft, which our sun lights. (Like everything else they go through the tone
  * mapping, which leaves the photo's mid-tones about where they are and deepens its shadows a little.)
  *
+ * With roads (roadShader.ts), they're painted over the ground after the noise, so the wet band
+ * below darkens a road that runs into the water too.
+ *
  * Along the lakes (with a shore map, shoreShader.ts) the ground is wet: darker in a ragged band up to
  * WET_BAND m from the waterline, and darker still under the water, fading out where a pixel is wider
  * than the band would show.
@@ -16,6 +19,7 @@ import { MeshLambertMaterial } from 'three';
 import type { GroundPhotos } from './photos';
 import { GROUND_PHOTO_GLSL, photoLightGlsl, photoUniforms } from './photoShader';
 import { SHORE_GLSL, type ShoreUniforms } from './shoreShader';
+import { ROAD_GLSL, type RoadUniforms } from './roadShader';
 
 /** The wet band's width on the bank, m from the waterline. */
 const WET_BAND = 1.6;
@@ -24,9 +28,11 @@ export interface TerrainMaterial {
   material: MeshLambertMaterial;
   /** Show the photos (if any) or the painted colors. */
   setPhotos(on: boolean): void;
+  /** Paint the roads (if any) or not. */
+  setRoads(on: boolean): void;
 }
 
-export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUniforms): TerrainMaterial {
+export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUniforms, roads?: RoadUniforms): TerrainMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.name = 'terrain';
   const uniforms = photoUniforms(photos);
@@ -34,6 +40,7 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
   material.onBeforeCompile = (shader) => {
     if (photos) Object.assign(shader.uniforms, uniforms);
     if (shore) Object.assign(shader.uniforms, shore);
+    if (roads) Object.assign(shader.uniforms, roads);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainPos;')
       .replace(
@@ -59,6 +66,7 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
             u.y);
         }
         ${GROUND_PHOTO_GLSL}
+        ${ROAD_GLSL}
         #ifdef SHORE_MAP
         ${SHORE_GLSL}
         #endif`,
@@ -79,6 +87,13 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
           float fade = smoothstep(600.0, 2500.0, distance(vTerrainPos, cameraPosition));
           diffuseColor.rgb *= mix(1.0 + (0.56 * d - 0.28) * detailStrength, 1.0, fade);
         }
+        #ifdef ROADS
+        {
+          // How the position changes to the next pixel (before the road loop: derivatives need every pixel).
+          vec2 roadDx = dFdx(vTerrainPos.xz), roadDy = dFdy(vTerrainPos.xz);
+          diffuseColor.rgb = roadPaint(diffuseColor.rgb, vTerrainPos.xz, roadDx, roadDy);
+        }
+        #endif
         #ifdef SHORE_MAP
         {
           // Ground covered by one pixel, m (before any branch: derivatives need every pixel).
@@ -105,13 +120,18 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
     );
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
     if (shore) shader.defines = { ...shader.defines, SHORE_MAP: '' };
+    if (roads) shader.defines = { ...shader.defines, ROADS: '' };
   };
   // Same program for every terrain chunk; tell three.js the shader differs from plain Lambert.
-  material.customProgramCacheKey = () => `${photos ? 'terrain-photos-v2' : 'terrain-detail-v1'}${shore ? '-shore-v1' : ''}`;
+  material.customProgramCacheKey = () =>
+    `${photos ? 'terrain-photos-v2' : 'terrain-detail-v1'}${shore ? '-shore-v1' : ''}${roads ? '-roads-v1' : ''}`;
   return {
     material,
     setPhotos(on: boolean) {
       uniforms.usePhotos.value = photos && on ? 1 : 0;
+    },
+    setRoads(on: boolean) {
+      if (roads) roads.roadsOn.value = on ? 1 : 0;
     },
   };
 }

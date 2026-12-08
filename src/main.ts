@@ -2,7 +2,7 @@ import { Scene, WebGLRenderer, ACESFilmicToneMapping, SRGBColorSpace } from 'thr
 import type { GameContext } from './core/contracts';
 import { startLoop } from './core/loop';
 import { LakeTravisWorld } from './world/lakeTravisWorld';
-import { PlaceholderAircraft } from './aircraft/placeholderAircraft';
+import { FloatUltralight } from './aircraft/floatUltralight';
 import { PlaceholderInput } from './input/placeholderInput';
 import { PlaceholderCamera } from './camera/placeholderCamera';
 import { PlaceholderHud } from './hud/placeholderHud';
@@ -19,7 +19,7 @@ app.appendChild(renderer.domElement);
 
 const scene = new Scene();
 const world = await LakeTravisWorld.load(scene, renderer);
-const aircraft = new PlaceholderAircraft(world);
+const aircraft = new FloatUltralight(world);
 scene.add(aircraft.object3d);
 
 const ctx: GameContext = {

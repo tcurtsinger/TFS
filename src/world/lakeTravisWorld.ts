@@ -8,7 +8,7 @@ import {
   type Scene, type WebGLRenderer,
 } from 'three';
 import type { World } from '../core/contracts';
-import { loadTerrain, type LakeMeta, type TerrainGrid, type TerrainMeta } from './terrainData';
+import { loadTerrain, type LakeMeta, type Terrain, type TerrainGrid } from './terrainData';
 import { TerrainChunks, type Rect } from './terrainChunks';
 import { Water } from './water';
 import { Sky } from './sky';
@@ -23,7 +23,6 @@ export class LakeTravisWorld implements World {
   readonly detailBounds: Rect;
   readonly lakes: readonly LakeMeta[];
   readonly root = new Group();
-  private readonly levels: Map<number, number>;
   private readonly sky: Sky;
   private readonly water: Water;
   private readonly coreChunks: TerrainChunks;
@@ -31,21 +30,14 @@ export class LakeTravisWorld implements World {
 
   /** Load the baked terrain and add the world to the scene. */
   static async load(scene: Scene, renderer: WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}terrain/`): Promise<LakeTravisWorld> {
-    const { meta, core, ring } = await loadTerrain(baseUrl);
-    return new LakeTravisWorld(scene, renderer, meta, core, ring);
+    return new LakeTravisWorld(scene, renderer, await loadTerrain(baseUrl));
   }
 
-  private constructor(
-    scene: Scene,
-    renderer: WebGLRenderer,
-    meta: TerrainMeta,
-    private readonly core: TerrainGrid,
-    private readonly ring: TerrainGrid,
-  ) {
+  private constructor(scene: Scene, renderer: WebGLRenderer, private readonly terrain: Terrain) {
+    const { meta, core, ring } = terrain;
     this.root.name = 'world';
     this.lakes = meta.lakes;
-    this.levels = new Map(meta.lakes.map((l) => [l.id, l.level]));
-    this.bounds = { minX: ring.minX, maxX: ring.maxX, minZ: ring.minZ, maxZ: ring.maxZ };
+    this.bounds = terrain.bounds;
     this.detailBounds = { minX: core.minX, maxX: core.maxX, minZ: core.minZ, maxZ: core.maxZ };
 
     this.sky = new Sky(scene, renderer);
@@ -68,13 +60,11 @@ export class LakeTravisWorld implements World {
   }
 
   heightAt(x: number, z: number): number {
-    return this.gridAt(x, z).heightAt(x, z);
+    return this.terrain.heightAt(x, z);
   }
 
   waterLevelAt(x: number, z: number): number | null {
-    const grid = this.gridAt(x, z);
-    const level = this.levels.get(grid.lakeOfCell(x, z));
-    return level !== undefined && grid.heightAt(x, z) < level ? level : null;
+    return this.terrain.waterLevelAt(x, z);
   }
 
   isWater(x: number, z: number): boolean {
@@ -91,10 +81,6 @@ export class LakeTravisWorld implements World {
   /** Terrain triangles drawn now (before frustum culling). */
   get triangles(): number {
     return this.coreChunks.triangles + this.ringChunks.triangles;
-  }
-
-  private gridAt(x: number, z: number): TerrainGrid {
-    return this.core.contains(x, z) ? this.core : this.ring;
   }
 }
 

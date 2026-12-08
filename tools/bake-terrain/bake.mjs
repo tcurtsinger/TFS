@@ -55,8 +55,8 @@ const LAKES = [
     channels: [{ lat: 30.3895, lon: -97.9115 }],
   },
 ];
-/** Half-width of a traced channel, in cells (2 at 16 m: about 80 m across). */
-const CHANNEL_RADIUS = 2;
+/** Half-width of a traced channel, meters (2 cells of 16 m, 1 of 64 m: 80 to 190 m across). */
+const CHANNEL_HALF_WIDTH = 36;
 /** Ring cells are coarser and smeared, so its fills get looser bounds. */
 const RING_SLACK = { below: 1.5, above: 0.8 };
 /** How far above the lake level a ring cell next to the lake may be and still be widened into it. */
@@ -119,7 +119,7 @@ async function main() {
       // Ring cells are wider than many arms of the lake, whose cells the data blends with the banks:
       // widen the lake by a cell into low neighbours so it stays one ribbon, not a row of beads.
       if (name === 'ring') n += dilate(grid, h, water, lake.id, level + RING_WIDEN);
-      if (name === 'core') for (const from of lake.channels ?? []) n += traceChannel(grid, h, water, from, lake.id, level);
+      for (const from of lake.channels ?? []) n += traceChannel(grid, h, water, from, lake.id, level);
       if (lake.fullPool) markBanks(grid, h, water, lake.id, level - below, lake.fullPool);
       carveBottom(grid, h, water, lake, level);
       const km2 = (n * grid.cell * grid.cell) / 1e6;
@@ -382,7 +382,7 @@ function markBanks(grid, h, water, id, lo, hi) {
 
 /**
  * Mark a channel of water from `from` along the lowest path (Dijkstra, cost = height over the lake
- * level plus distance) until it meets the lake or leaves the grid, 2 * CHANNEL_RADIUS + 1 cells wide. Returns the cells
+ * level plus distance) until it meets the lake or leaves the grid, about 2 * CHANNEL_HALF_WIDTH wide. Returns the cells
  * added. (Below Mansfield Dam the river loops out of the core and back in.)
  */
 function traceChannel(grid, h, water, from, id, level) {
@@ -435,11 +435,12 @@ function traceChannel(grid, h, water, from, id, level) {
   }
   if (end < 0) throw new Error(`channel from ${from.lat},${from.lon} never reached its lake`);
   let added = 0;
+  const radius = Math.max(1, Math.round(CHANNEL_HALF_WIDTH / grid.cell));
   for (let k = water[end] === id ? prev[end] : end; k >= 0; k = prev[k]) {
     const i = k % nx, j = (k - i) / nx;
-    for (let dj = -CHANNEL_RADIUS; dj <= CHANNEL_RADIUS; dj++) {
-      for (let di = -CHANNEL_RADIUS; di <= CHANNEL_RADIUS; di++) {
-        if (Math.abs(di) + Math.abs(dj) > CHANNEL_RADIUS) continue;
+    for (let dj = -radius; dj <= radius; dj++) {
+      for (let di = -radius; di <= radius; di++) {
+        if (Math.abs(di) + Math.abs(dj) > radius) continue;
         const a = i + di, b = j + dj;
         if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
         const m = b * nx + a;

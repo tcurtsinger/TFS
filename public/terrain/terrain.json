@@ -29,7 +29,7 @@
       "nz": 1153,
       "zoom": 13,
       "minHeight": 134.68,
-      "maxHeight": 376.75,
+      "maxHeight": 377.46,
       "height": "core.height.bin",
       "water": "core.water.bin"
     },
@@ -40,8 +40,8 @@
       "nx": 833,
       "nz": 769,
       "zoom": 11,
-      "minHeight": 124.51,
-      "maxHeight": 472.76,
+      "minHeight": 124.46,
+      "maxHeight": 474.18,
       "height": "ring.height.bin",
       "water": "ring.water.bin"
     }

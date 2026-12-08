@@ -6,6 +6,7 @@ A three.js flight simulator: a Part 103-class float ultralight over Lake Travis,
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build
+npm test           # automated checks
 ```
 
 ## Controls (placeholder until the input module lands)
@@ -18,6 +19,22 @@ C: camera · P / Esc: pause · R: reset
 - `tools/` — offline scripts (terrain bake). `public/` — baked assets served as-is.
 
 World units are meters, seconds, radians; +x east, +y up (meters MSL), −z north, origin at Mansfield Dam.
+
+## Terrain
+The world is baked once from real elevation into `public/terrain/` (committed), so the game needs
+no network. Rebake after changing `src/core/geo.ts` or the settings in `tools/bake-terrain/bake.mjs`:
+
+```sh
+npm run bake:terrain                        # tiles are cached in tools/.cache
+npm run bake:terrain -- --preview map.png   # also write a shaded map of the result
+```
+
+- Detailed area: 16 m cells, ~20 × 18 km from Mansfield Dam (the origin) west past Pace Bend.
+- Surroundings: 64 m cells out to ~53 × 49 km, so the horizon is real hills. `world.bounds` is
+  this whole area.
+- Lake Travis (~644 ft, as in the data) and Lake Austin (~483 ft) each have their own level.
+  Mansfield Dam itself is not in the data at this detail; the dry bed of Lake Travis up to full
+  pool (681 ft) is painted as bare bank.
 
 ## Data
 Elevation: AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM.

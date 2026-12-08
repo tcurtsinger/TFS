@@ -103,13 +103,46 @@ export class TerrainGrid {
   }
 }
 
+/**
+ * Height and water queries over both grids: the core where it has data, the ring around it,
+ * clamped to the ring's edge outside. (The World contract's heightAt / waterLevelAt.)
+ */
+export class Terrain {
+  readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  private readonly levels: Map<number, number>;
+
+  constructor(
+    readonly meta: TerrainMeta,
+    readonly core: TerrainGrid,
+    readonly ring: TerrainGrid,
+  ) {
+    this.levels = new Map(meta.lakes.map((l) => [l.id, l.level]));
+    this.bounds = { minX: ring.minX, maxX: ring.maxX, minZ: ring.minZ, maxZ: ring.maxZ };
+  }
+
+  heightAt(x: number, z: number): number {
+    return this.gridAt(x, z).heightAt(x, z);
+  }
+
+  /** The lake's level where its water is drawn over ground lower than it, else null. */
+  waterLevelAt(x: number, z: number): number | null {
+    const grid = this.gridAt(x, z);
+    const level = this.levels.get(grid.lakeOfCell(x, z));
+    return level !== undefined && grid.heightAt(x, z) < level ? level : null;
+  }
+
+  private gridAt(x: number, z: number): TerrainGrid {
+    return this.core.contains(x, z) ? this.core : this.ring;
+  }
+}
+
 /** The lake id if this water-map byte is water (not bank), else 0. */
 export function lakeId(byte: number): number {
   return byte & BANK ? 0 : byte;
 }
 
 /** Fetch and decode the baked terrain from `baseUrl` (ending in '/'). */
-export async function loadTerrain(baseUrl: string): Promise<{ meta: TerrainMeta; core: TerrainGrid; ring: TerrainGrid }> {
+export async function loadTerrain(baseUrl: string): Promise<Terrain> {
   const get = async (name: string) => {
     const res = await fetch(baseUrl + name);
     if (!res.ok) throw new Error(`terrain: ${name}: HTTP ${res.status}`);
@@ -122,11 +155,11 @@ export async function loadTerrain(baseUrl: string): Promise<{ meta: TerrainMeta;
       gunzip(await (await get(f)).arrayBuffer()),
     ),
   );
-  return {
+  return new Terrain(
     meta,
-    core: decodeGrid(meta, meta.grids.core, files[0], files[1]),
-    ring: decodeGrid(meta, meta.grids.ring, files[2], files[3]),
-  };
+    decodeGrid(meta, meta.grids.core, files[0], files[1]),
+    decodeGrid(meta, meta.grids.ring, files[2], files[3]),
+  );
 }
 
 /** Build a grid from its decompressed files: heights are uint16 steps, delta-coded along rows. */
@@ -148,7 +181,7 @@ export function decodeGrid(meta: TerrainMeta, g: GridMeta, heightBytes: ArrayBuf
 }
 
 /** Gunzip if the bytes are gzip (a server may already have undone it via Content-Encoding). */
-async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
+export async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const bytes = new Uint8Array(buf);
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return buf;
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));

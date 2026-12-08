@@ -21,6 +21,8 @@ export interface Settings {
   ground: 'photos' | 'painted';
   /** Trees where the photos show woods (off is lighter on old graphics cards). */
   trees: boolean;
+  /** Houses and buildings from OpenStreetMap (off is lighter on old graphics cards). */
+  buildings: boolean;
   /** How big the flight display is drawn: small for big monitors, large for small laptops. */
   hudSize: 'small' | 'normal' | 'large';
 }
@@ -40,6 +42,7 @@ const DEFAULTS: Settings = {
   cameraShake: true,
   ground: 'photos',
   trees: true,
+  buildings: true,
   hudSize: 'normal',
 };
 
@@ -68,6 +71,7 @@ function sanitize(s: Settings): Settings {
     cameraShake: s.cameraShake !== false,
     ground: s.ground === 'painted' ? 'painted' : 'photos',
     trees: s.trees !== false,
+    buildings: s.buildings !== false,
     hudSize: s.hudSize === 'small' || s.hudSize === 'large' ? s.hudSize : 'normal',
   };
 }

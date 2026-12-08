@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "bake:terrain": "node tools/bake-terrain/bake.mjs",
     "bake:imagery": "node tools/bake-imagery/bake.mjs",
+    "bake:buildings": "node tools/bake-buildings/bake.mjs",
     "test": "vitest run"
   },
   "dependencies": {

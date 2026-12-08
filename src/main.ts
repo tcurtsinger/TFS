@@ -48,9 +48,11 @@ const activities = new Activities(scene, world, aircraft, weather);
 // Aerial photos or painted ground, from the pause screen.
 world.setGroundLook(settings.ground);
 world.setTrees(settings.trees);
+world.setBuildings(settings.buildings);
 onSettingsChange((s) => {
   world.setGroundLook(s.ground);
   world.setTrees(s.trees);
+  world.setBuildings(s.buildings);
 });
 
 const cameras = new FlightCameras(input.look, world);

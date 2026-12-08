@@ -131,6 +131,7 @@ export class PauseMenu {
               <span class="lbl">HUD size</span><span class="row"><span class="seg" data-hud-size><button data-v="small">small</button><button data-v="normal">normal</button><button data-v="large">large</button></span><span class="note">small for big monitors, large for small laptops</span></span>
               <span class="lbl">Ground</span><span class="row"><span class="seg" data-ground><button data-v="photos">photos</button><button data-v="painted">painted</button></span><span class="note">painted colors are lighter on old graphics cards</span></span>
               <span class="lbl">Trees</span><span class="row">${onOff('trees')}<span class="note">heavy on old graphics cards</span></span>
+              <span class="lbl">Buildings</span><span class="row">${onOff('buildings')}<span class="note">from OpenStreetMap: © OpenStreetMap contributors</span></span>
               <span class="lbl">Camera shake</span><span class="row">${onOff('shake')}<span class="note">with stall buffet and water chop, and a bob with g-load</span></span>
               <span class="lbl">Sound</span><span class="sound"><input type="range" min="0" max="100" step="5" aria-label="Volume" data-volume><span class="seg"><button data-mute aria-pressed="false">mute</button></span></span>
               <span class="lbl">Gamepad</span><span class="pad" data-pad><i></i><span data-pad-text></span></span>
@@ -161,6 +162,7 @@ export class PauseMenu {
       }
     });
     this.onOff('[data-trees]', (on) => (settings.trees = on));
+    this.onOff('[data-buildings]', (on) => (settings.buildings = on));
     this.q('[data-hud-size]').addEventListener('click', (e) => {
       const v = (e.target as HTMLElement).dataset.v;
       if (v === 'small' || v === 'normal' || v === 'large') {
@@ -462,6 +464,7 @@ export class PauseMenu {
     }
     this.pressed('[data-ground]', settings.ground);
     this.pressed('[data-trees]', settings.trees ? 'on' : 'off');
+    this.pressed('[data-buildings]', settings.buildings ? 'on' : 'off');
     this.pressed('[data-hud-size]', settings.hudSize);
     this.renderKeys();
     this.q<HTMLInputElement>('[data-volume]').value = String(Math.round(settings.volume * 100));

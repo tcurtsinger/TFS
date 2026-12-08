@@ -21,9 +21,17 @@ npm test           # automated checks
 | Map | M: full map (a small one is always in the corner) | X |
 | Pause · Reset | Esc or P · Backspace | Menu · View |
 
+## Things to fly
+Pick one on the start or pause screen; Reset (Backspace) starts it again.
+- **Free flight** from the main basin above Mansfield Dam.
+- **Scenic tour:** four gates from Hippie Hollow to Mansfield Dam, against the clock.
+- **Marina landings:** a long final at each of five marinas, scored out of 100 on sink rate, distance from the mark and attitude.
+
+Best times and scores stay in the browser.
+
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.
-- `src/world`, `src/aircraft`, `src/input`, `src/camera`, `src/hud` — one module each, wired in `src/main.ts`.
+- `src/world`, `src/aircraft`, `src/input`, `src/camera`, `src/hud`, `src/activities` — one module each, wired in `src/main.ts`.
 - `tools/` — offline scripts (terrain bake). `public/` — baked assets served as-is.
 
 World units are meters, seconds, radians; +x east, +y up (meters MSL), −z north, origin at Mansfield Dam.

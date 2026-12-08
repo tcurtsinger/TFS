@@ -154,7 +154,40 @@ export class MovingMap {
       toX(a.minX), toY(a.minZ), (a.maxX - a.minX) * px, (a.maxZ - a.minZ) * px,
     );
 
-    // Route, next point and landing spot of the active tour or challenge.
+    // Track flown.
+    if (this.track.length > 1) {
+      g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      g.lineWidth = 1.5 * BACKING;
+      g.beginPath();
+      this.track.forEach((p, i) => (i ? g.lineTo(toX(p.x), toY(p.z)) : g.moveTo(toX(p.x), toY(p.z))));
+      g.lineTo(toX(s.position.x), toY(s.position.z));
+      g.stroke();
+    }
+
+    // Landmarks.
+    g.font = `600 ${(full ? 13 : 11) * BACKING}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    g.textBaseline = 'middle';
+    // Round joins: mitred outlines spike above sharp letters like M and W.
+    g.lineJoin = 'round';
+    for (const l of LANDMARKS) {
+      const x = toX(l.x), y = toY(l.z);
+      if (x < -50 || y < -50 || x > c.width + 50 || y > c.height + 50) continue;
+      marker(g, l, x, y);
+      if (full || l.kind !== 'town') {
+        g.lineWidth = 3 * BACKING;
+        g.strokeStyle = 'rgba(8, 16, 26, 0.85)';
+        g.fillStyle = '#fff';
+        // Name to the right of the marker, or to the left when it would run off the edge.
+        const flip = x + 8 * BACKING + g.measureText(l.name).width > c.width - 4 * BACKING;
+        const tx = flip ? x - 8 * BACKING : x + 8 * BACKING;
+        g.textAlign = flip ? 'right' : 'left';
+        g.strokeText(l.name, tx, y);
+        g.fillText(l.name, tx, y);
+        g.textAlign = 'left';
+      }
+    }
+
+    // Route, next point and landing spot of the active tour or challenge, over the labels.
     const o = this.overlay;
     if (o.route && o.route.length > 1) {
       g.save();
@@ -185,37 +218,6 @@ export class MovingMap {
       g.beginPath();
       g.arc(toX(o.next.x), toY(o.next.z), 8 * BACKING, 0, Math.PI * 2);
       g.stroke();
-    }
-
-    // Track flown.
-    if (this.track.length > 1) {
-      g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-      g.lineWidth = 1.5 * BACKING;
-      g.beginPath();
-      this.track.forEach((p, i) => (i ? g.lineTo(toX(p.x), toY(p.z)) : g.moveTo(toX(p.x), toY(p.z))));
-      g.lineTo(toX(s.position.x), toY(s.position.z));
-      g.stroke();
-    }
-
-    // Landmarks.
-    g.font = `600 ${(full ? 13 : 11) * BACKING}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-    g.textBaseline = 'middle';
-    for (const l of LANDMARKS) {
-      const x = toX(l.x), y = toY(l.z);
-      if (x < -50 || y < -50 || x > c.width + 50 || y > c.height + 50) continue;
-      marker(g, l, x, y);
-      if (full || l.kind !== 'town') {
-        g.lineWidth = 3 * BACKING;
-        g.strokeStyle = 'rgba(8, 16, 26, 0.85)';
-        g.fillStyle = '#fff';
-        // Name to the right of the marker, or to the left when it would run off the edge.
-        const flip = x + 8 * BACKING + g.measureText(l.name).width > c.width - 4 * BACKING;
-        const tx = flip ? x - 8 * BACKING : x + 8 * BACKING;
-        g.textAlign = flip ? 'right' : 'left';
-        g.strokeText(l.name, tx, y);
-        g.fillText(l.name, tx, y);
-        g.textAlign = 'left';
-      }
     }
 
     // Aircraft.

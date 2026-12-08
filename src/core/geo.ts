@@ -6,10 +6,18 @@
 /** World origin: Mansfield Dam. */
 export const ORIGIN = { lat: 30.392, lon: -97.907 } as const;
 
-const EARTH_RADIUS = 6_378_137; // WGS84 equatorial radius, meters
+// WGS84 ellipsoid, evaluated at the origin's latitude.
+const A = 6_378_137; // equatorial radius, m
+const E2 = 0.00669437999014; // first eccentricity squared
 const DEG = Math.PI / 180;
-const metersPerDegLat = EARTH_RADIUS * DEG;
-const metersPerDegLon = EARTH_RADIUS * DEG * Math.cos(ORIGIN.lat * DEG);
+const sinLat = Math.sin(ORIGIN.lat * DEG);
+const w = 1 - E2 * sinLat * sinLat;
+/** Meridional radius of curvature (north-south). */
+const M = (A * (1 - E2)) / Math.pow(w, 1.5);
+/** Prime-vertical radius of curvature (east-west). */
+const N = A / Math.sqrt(w);
+const metersPerDegLat = M * DEG;
+const metersPerDegLon = N * DEG * Math.cos(ORIGIN.lat * DEG);
 
 /** Lat/lon (degrees) to world x (east) and z (south), meters. */
 export function geoToWorld(lat: number, lon: number): { x: number; z: number } {

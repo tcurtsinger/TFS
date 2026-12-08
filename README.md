@@ -9,6 +9,8 @@ npm run build      # typecheck + production build
 npm test           # automated checks
 ```
 
+Every push to `main` is published to GitHub Pages at https://tcurtsinger.github.io/TFS/ by `.github/workflows/pages.yml`. Turning that on takes one step by a repo admin: Settings → Pages → Source: **GitHub Actions**.
+
 ## Controls
 | | Keyboard | Gamepad |
 |---|---|---|

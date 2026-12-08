@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "bake:terrain": "node tools/bake-terrain/bake.mjs",
     "bake:imagery": "node tools/bake-imagery/bake.mjs",
-    "bake:naip": "node tools/bake-imagery/bake-naip.mjs",
+    "bake:hd": "node tools/bake-imagery/bake-hd.mjs",
     "fetch:imagery": "node tools/fetch-imagery.mjs",
     "bake:buildings": "node tools/bake-buildings/bake.mjs",
     "test": "vitest run",

@@ -1,4 +1,4 @@
-/** Image helpers shared by the photo bakes (bake.mjs, bake-naip.mjs): RGB rasters in world meters. */
+/** Image helpers shared by the photo bakes (bake.mjs, bake-hd.mjs): RGB rasters in world meters. */
 import fs from 'node:fs';
 import path from 'node:path';
 import jpeg from 'jpeg-js';
@@ -6,9 +6,10 @@ import { paintBed } from './bed.mjs';
 
 /**
  * Sample the photo at every pixel center of a w x h image at `m` meters per pixel from the rect's
- * north-west corner (row 0 north); paint the lake bed (bed.mjs, with the photo's own lake `inPhoto`).
+ * north-west corner (row 0 north); paint the lake bed (bed.mjs) of each of `lakes`: { lake, inPhoto
+ * (where the photo's own lake stands) }.
  */
-export function render(rect, m, w, h, sample, grid, lake, inPhoto) {
+export function render(rect, m, w, h, sample, grid, lakes) {
   const img = new Uint8Array(w * h * 3);
   const rgb = [0, 0, 0];
   let painted = 0, missing = 0;
@@ -20,7 +21,7 @@ export function render(rect, m, w, h, sample, grid, lake, inPhoto) {
         missing++;
         rgb[0] = 93; rgb[1] = 99; rgb[2] = 64; // the apron's color, where the service has no photo
       }
-      if (paintBed(x, z, rgb, grid, lake, inPhoto)) painted++;
+      for (const { lake, inPhoto } of lakes) if (paintBed(x, z, rgb, grid, lake, inPhoto)) painted++;
       const k = (py * w + px) * 3;
       img[k] = rgb[0]; img[k + 1] = rgb[1]; img[k + 2] = rgb[2];
     }

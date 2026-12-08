@@ -85,11 +85,12 @@ npm run bake:terrain -- --preview map.png   # also write a shaded map of the res
 ## Aerial photos
 The ground shows real aerial photos, in two sets. The game uses the first one it finds:
 
-- **Sharp photos** (`public/imagery-hd/`): USDA NAIP, flown 8–11 June 2022 at 0.6 m. At ~130 MB
-  they are too big for git, so they live in a GitHub release. `npm run fetch:imagery` downloads
-  the one named in `tools/imagery-hd.json` and checks its SHA-256; the Pages workflow does the same.
-  - 512 m squares at 0.5 m per pixel, wherever land is within 600 m of the water (where people
-    fly low), streamed in within ~1 km of the camera.
+- **Sharp photos** (`public/imagery-hd/`): the Texas state photos (TxGIO StratMap 2019), flown
+  5–23 January 2019 at 15 cm, leaf-off. At ~140 MB they are too big for git, so they live in a
+  GitHub release. `npm run fetch:imagery` downloads the one named in `tools/imagery-hd.json` and
+  checks its SHA-256; the Pages workflow does the same.
+  - 256 m squares at 33 cm per pixel, wherever land is within 600 m of the water (where people
+    fly low), streamed in within ~1 km of the camera (~400 m on low graphics).
   - The detailed area's 1 km tiles at 2 m, streamed in within ~3.5 km, an 8 m overview of it, and
     the hills around at 32 m. All come from the same photos, so no seams show between them.
 - **Committed photos** (`public/imagery/`): older USGS photos at 4 m (8 m overview, 32 m hills), so
@@ -99,11 +100,12 @@ Both are baked from the terrain, so rebake after the terrain bake (photos are ca
 `tools/.cache`):
 
 ```sh
-npm run bake:naip      # the sharp set: writes public/imagery-hd and a pack, and says how to publish it
+npm run bake:hd        # the sharp set: writes public/imagery-hd and a pack, and says how to publish it
+                       #   (-- --source naip: from USDA NAIP 2022 at 0.5 m, as before)
 npm run bake:imagery   # the committed set
 ```
 
-Publishing a new sharp set: run `gh release create` as `bake:naip` prints, then commit
+Publishing a new sharp set: run `gh release create` as `bake:hd` prints, then commit
 `tools/imagery-hd.json`. The tag carries the pack's checksum, so every bake is its own release.
 
 - The photos show Lake Travis lower than our full lake: the NAIP ones at ~652 ft, the USGS ones at
@@ -217,7 +219,7 @@ About 2,000 private docks line the shores (`src/world/privateDocks.ts`), found o
 ## Data
 Elevation: USGS 3DEP 1 m lidar DEM, TX Central B1 2017 (detailed area), via The National Map; AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM (surroundings). Public domain.
 Lake levels on the survey dates: Texas Water Development Board, Water Data for Texas.
-Aerial photos: USDA NAIP 2022, via USGS The National Map (sharp set); USDA, USGS The National Map: Orthoimagery (committed set and Mansfield Dam's line). Public domain.
+Aerial photos: TxGIO StratMap 2019 Capital Area orthoimagery, Texas Geographic Information Office, CC0 (sharp set); USDA, USGS The National Map: Orthoimagery (committed set and Mansfield Dam's line), public domain.
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.
 Buildings (`public/buildings`) and roads (`public/roads`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
 Road surfaces and boat docks (`public/docks`) read from TxGIO StratMap 2019 CapArea orthoimagery (Texas Geographic Information Office), CC0.

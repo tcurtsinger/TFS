@@ -88,10 +88,15 @@ export interface TreeSet {
   data: Float32Array;
 }
 
-/** How dark canopy is in a set of photos (mean sRGB 0..255): green below `lum`, or any dark below `dark`. */
+/**
+ * How dark canopy is in a set of photos (mean sRGB 0..255): green below `lum`, or any dark below
+ * `dark`; and, when set, no greener than `green` over red (in winter photos, brighter green is
+ * watered grass, and the lake's own water is about as green).
+ */
 export interface CanopyLimits {
   lum: number;
   dark: number;
+  green?: number;
 }
 
 /** In the committed USGS photos. (Each photo set can carry its own: ImageryMeta.canopy.) */
@@ -102,6 +107,7 @@ export const USGS_CANOPY: CanopyLimits = { lum: 75, dark: 52 };
  */
 export function isCanopy(r: number, g: number, b: number, limits: CanopyLimits = USGS_CANOPY): boolean {
   const lum = (r + g + b) / 3;
+  if (limits.green !== undefined && g - r > limits.green) return false;
   return (lum < limits.lum && g - r >= 3 && g >= b) || (lum < limits.dark && g >= r && b - g <= 10);
 }
 

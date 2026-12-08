@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Download the sharp aerial photos into public/imagery-hd/ (npm run fetch:imagery). They are ~120 MB,
- * too big for the repository, so tools/bake-imagery/bake-naip.mjs packs them as a GitHub release
+ * too big for the repository, so tools/bake-imagery/bake-hd.mjs packs them as a GitHub release
  * asset and records it in tools/imagery-hd.json, which this reads: where the pack is, its size and
  * its SHA-256. Without them the game shows the committed 4 m photos (public/imagery).
  *

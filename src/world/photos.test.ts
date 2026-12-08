@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DataArrayTexture, DataTexture } from 'three';
-import { wantedTiles, type GroundPhotos, type ImageryMeta } from './photos';
+import { sharpSlots, wantedTiles, type GroundPhotos, type ImageryMeta } from './photos';
 import { photoUniforms } from './photoShader';
 import { GRAPHICS } from '../core/graphics';
 import type { TerrainMeta } from './terrainData';
@@ -125,14 +125,23 @@ describe('photo tile streaming', () => {
     expect(wantedTiles(origin, grid, null, at, 1000, 3).length).toBe(3);
   });
 
-  it('fits each graphics level\'s range of 512 m squares in its slots, wherever the camera is', () => {
-    for (const { sharp } of [GRAPHICS.high, GRAPHICS.low]) {
-      let most = 0;
-      for (let x = 1024; x < 1536; x += 37) for (let z = 1024; z < 1536; z += 41) most = Math.max(most, wantedTiles(origin, grid, null, { x, z }, sharp.radius, 999).length);
-      expect(most).toBeLessThanOrEqual(sharp.slots);
+  it('gives each graphics level slots for every square in its range, wherever the camera is', () => {
+    for (const size of [256, 512]) {
+      const squares = { size, px: 0, nx: 40, nz: 40, file: '' };
+      for (const { sharp } of [GRAPHICS.high, GRAPHICS.low]) {
+        const slots = sharpSlots(sharp.radius, size);
+        // A finer sweep of camera positions than sharpSlots' own (in the middle of the grid) finds no more.
+        let most = 0;
+        for (let x = 20 * size; x < 21 * size; x += size / 50) {
+          for (let z = 20 * size; z < 21 * size; z += size / 47) most = Math.max(most, wantedTiles(origin, squares, null, { x, z }, sharp.radius, 999).length);
+        }
+        expect(most, `${size} m squares within ${sharp.radius} m`).toBe(slots);
+      }
     }
-    // Low's 9 are all it can want: the square under the camera and its eight neighbours.
-    expect(wantedTiles(origin, grid, null, { x: 1280, z: 1280 }, GRAPHICS.low.sharp.radius, 999)).toHaveLength(9);
+    // A 500 m circle reaches the square under the camera and its eight neighbours of 512 m; a 1 km
+    // one reaches up to 69 of the state photos' 256 m squares.
+    expect(sharpSlots(500, 512)).toBe(9);
+    expect(sharpSlots(1_000, 256)).toBe(69);
   });
 });
 

@@ -13,6 +13,13 @@ const _m = new Matrix4();
 const NAIP = { lum: 105, dark: 80 };
 /** Woods in the NAIP photos: lighter than in the USGS ones. */
 const NAIP_WOODS = [86, 97, 84];
+/** Canopy limits of the winter state photos (tools/bake-imagery/stratmap.mjs STRATMAP_CANOPY). */
+const WINTER = { lum: 85, dark: 85, green: 20 };
+/** In them (means measured at Lakeway): cedar and live oak, a watered fairway, the lake. */
+const WINTER_WOODS = [53, 61, 62];
+const FAIRWAY = [45, 75, 57];
+const WINTER_LAKE = [41, 62, 62];
+const WINTER_GRASS = [124, 116, 96];
 
 const WOODS = [52, 66, 46];
 const SHADED_WOODS = [34, 40, 41];
@@ -50,6 +57,14 @@ describe('tree canopy in the photo', () => {
     expect(isCanopy(NAIP_WOODS[0], NAIP_WOODS[1], NAIP_WOODS[2])).toBe(false);
     expect(isCanopy(NAIP_WOODS[0], NAIP_WOODS[1], NAIP_WOODS[2], NAIP)).toBe(true);
     for (const c of [ROAD, LAWN, WATER]) expect(isCanopy(c[0], c[1], c[2], NAIP), String(c)).toBe(false);
+  });
+
+  it('reads the winter photos: evergreen woods, not watered grass or the lake', () => {
+    expect(isCanopy(WINTER_WOODS[0], WINTER_WOODS[1], WINTER_WOODS[2], WINTER)).toBe(true);
+    expect(isCanopy(SHADED_WOODS[0], SHADED_WOODS[1], SHADED_WOODS[2], WINTER)).toBe(true);
+    for (const c of [FAIRWAY, WINTER_LAKE, WINTER_GRASS, ROAD]) expect(isCanopy(c[0], c[1], c[2], WINTER), String(c)).toBe(false);
+    // Without the green limit the fairway would read as woods.
+    expect(isCanopy(FAIRWAY[0], FAIRWAY[1], FAIRWAY[2], { lum: 85, dark: 85 })).toBe(true);
   });
 
   it('reads sharper photos in the same 4 m patches', () => {

@@ -92,7 +92,7 @@ async function main() {
 
 /** The photo over a rect with the bed painted (the photos' own lake: LAKE_IN_PHOTO). */
 function render(rect, m, w, h, sample, grid, lake) {
-  const { img, painted, missing } = renderPhoto(rect, m, w, h, sample, grid, lake);
+  const { img, painted, missing } = renderPhoto(rect, m, w, h, sample, grid, [{ lake, inPhoto: LAKE_IN_PHOTO }]);
   console.log(`  painted the dry bed on ${(painted * 100).toFixed(1)}% of pixels${missing ? `, ${missing} px without photo` : ''}`);
   return img;
 }

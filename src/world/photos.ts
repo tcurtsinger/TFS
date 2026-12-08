@@ -1,12 +1,12 @@
 /**
  * Aerial photos on the ground. Two sets, the first that loads wins:
- *   - public/imagery-hd: USDA NAIP 2022, baked by tools/bake-imagery/bake-naip.mjs and downloaded by
- *     `npm run fetch:imagery` (too big for git);
+ *   - public/imagery-hd: the Texas state photos of January 2019, baked by
+ *     tools/bake-imagery/bake-hd.mjs and downloaded by `npm run fetch:imagery` (too big for git);
  *   - public/imagery: the older USGS photos at 4 m, committed, so the game always has ground.
  * Layers, sharpest first:
- *   - sharp squares (NAIP only): 512 m at 0.5 m per pixel, where land is near the water, streamed in
- *     within ~1 km of the camera into their own texture array;
- *   - 1 km detail tiles (2 m with NAIP, else 4 m), streamed in within ~3.5 km;
+ *   - sharp squares (imagery-hd only): 256 m at 33 cm per pixel, where land is near the water,
+ *     streamed in within ~1 km of the camera (graphics.ts) into their own texture array;
+ *   - 1 km detail tiles (2 m in imagery-hd, else 4 m), streamed in within ~3.5 km;
  *   - an overview of the whole detailed area at 8 m, used where no detail tile is loaded;
  *   - the ring of hills around it at 32 m.
  * A small index texture per streamed layer says which array slot holds each tile (0 = none), so
@@ -48,13 +48,15 @@ export interface ImageryMeta {
 
 /** The detail tiles: GPU slots (each 256 KB at 4 m, 1 MB at 2 m, plus mipmaps) and their range (m). */
 const DETAIL = { slots: 64, radius: 3_500 };
-/** How many sharp squares to keep (GPU slots, 4 MB each plus mipmaps), and out to what range (m). */
+/**
+ * How far out to stream the sharp squares (m). They get a GPU slot each (3 MB for 768 px, plus
+ * mipmaps), as many as a circle of that radius can touch wherever the camera is (sharpSlots).
+ */
 export interface SharpReach {
-  slots: number;
   radius: number;
 }
 /** Unless told otherwise: the high graphics setting's (core/graphics.ts). */
-const SHARP: SharpReach = { slots: 24, radius: 1_000 };
+const SHARP: SharpReach = { radius: 1_000 };
 /** Tile downloads in flight at once, per layer. */
 const PARALLEL = 4;
 
@@ -292,6 +294,32 @@ export function wantedTiles(
   return want.slice(0, max).map((w) => w.tile);
 }
 
+/**
+ * The most squares of side `size` (m) a circle of `radius` round the camera reaches (as
+ * wantedTiles counts them), wherever the camera is: so a layer with this many slots always has
+ * room for every square in range. Found by moving the camera across one square (the count repeats
+ * square to square) in steps of 1/32 of it, mirrored, which takes in its middle, edges and corners.
+ */
+export function sharpSlots(radius: number, size: number): number {
+  const n = Math.ceil(radius / size) + 1;
+  let most = 0;
+  for (let b = 0; b <= 16; b++) {
+    for (let a = 0; a <= b; a++) {
+      // The camera at (a, b) / 32 of a square from its corner (the rest of the square by symmetry).
+      const cx = (a / 32) * size, cz = (b / 32) * size;
+      let count = 0;
+      for (let j = -n; j <= n; j++) {
+        for (let i = -n; i <= n; i++) {
+          const dx = Math.max(i * size - cx, 0, cx - (i + 1) * size), dz = Math.max(j * size - cz, 0, cz - (j + 1) * size);
+          if (Math.hypot(dx, dz) < radius) count++;
+        }
+      }
+      most = Math.max(most, count);
+    }
+  }
+  return most;
+}
+
 export class GroundPhotos {
   readonly overview: Texture;
   readonly ring: Texture;
@@ -363,14 +391,14 @@ export class GroundPhotos {
   setSharp(reach: SharpReach | null): void {
     const { core, sharp } = this.meta;
     const want = sharp ? reach : null;
-    const same = want && this.sharpReach && want.slots === this.sharpReach.slots && want.radius === this.sharpReach.radius;
+    const same = want && this.sharpReach && want.radius === this.sharpReach.radius;
     if (same || (!want && !this.sharpLayer)) return;
     this.sharpLayer?.dispose();
     this.sharpLayer = null;
     this.sharpReach = want;
     if (want && sharp) {
       this.sharpLayer = new TileLayer(
-        this.baseUrl, core, sharp, new Set(sharp.tiles), want.radius, want.slots, this.anisotropy, this.renderer,
+        this.baseUrl, core, sharp, new Set(sharp.tiles), want.radius, sharpSlots(want.radius, sharp.size), this.anisotropy, this.renderer,
       );
     }
   }

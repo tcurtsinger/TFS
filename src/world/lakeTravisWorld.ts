@@ -140,6 +140,11 @@ export class LakeTravisWorld implements World {
     this.weather = weather;
   }
 
+  /** Unit vector toward the sun (world space), for shadows. */
+  get sunDirection(): Vector3 {
+    return this.sky.sunDirection;
+  }
+
   /** Aerial photos or painted colors on the ground (painted when the photos didn't load). */
   setGroundLook(look: 'photos' | 'painted'): void {
     this.ground.setPhotos(look === 'photos');

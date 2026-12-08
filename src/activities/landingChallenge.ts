@@ -2,13 +2,15 @@
  * Landing challenge at a marina: start on a long final approach 900 m out and 100 m up, and put
  * the floats down on the water at the mark (the ring between the buoys). The first touchdown is
  * scored out of 100: sink rate (40), distance from the mark (40), pitch and bank (20).
+ * Each start lands the clear way closest to into the wind (landingDirection.ts).
  */
 import type { Group, Scene } from 'three';
-import type { Aircraft, AircraftEvent, StartSpot, World } from '../core/contracts';
+import type { Aircraft, AircraftEvent, StartSpot, Weather, World } from '../core/contracts';
 import { FEET_PER_METER } from '../core/geo';
 import { landmark, type PlacedLandmark } from '../core/landmarks';
 import type { MapOverlay } from '../hud/movingMap';
 import { bearing, deg, formatDistance, lakeLevel, pad3, type Activity, type ActivityResult, type ActivityStatus } from './activity';
+import { CALM_WIND, headingGap, landingHeading } from './landingDirection';
 import { disposeGroup, landingMarkers } from './markers';
 import { landingBest, recordLanding } from './records';
 
@@ -53,37 +55,51 @@ function verdict(total: number): string {
 export class LandingChallenge implements Activity {
   readonly id: string;
   readonly title: string;
-  readonly start: StartSpot;
+  start: StartSpot;
   readonly overlay: MapOverlay;
   private readonly marina: PlacedLandmark;
+  /** The mark, and the way to land over it this time (compass rad). */
   private readonly mark: { x: number; z: number; heading: number };
-  private readonly markers: Group;
+  private markers: Group | undefined;
+  private readonly level: number;
   private result: ActivityResult | undefined;
   private readonly at = { x: 0, z: 0 };
 
-  constructor(scene: Scene, world: World, marinaId: string) {
+  constructor(
+    private readonly scene: Scene,
+    private readonly world: World,
+    private readonly weather: Weather,
+    marinaId: string,
+  ) {
     this.marina = landmark(marinaId);
     if (!this.marina.landingAt) throw new Error(`${marinaId} has no landing spot`);
-    this.mark = this.marina.landingAt;
+    this.mark = { ...this.marina.landingAt };
     this.id = `landing:${marinaId}`;
     this.title = `Land at ${this.marina.name}`;
-    const level = lakeLevel(world);
-    const { x, z, heading } = this.mark;
-    this.start = {
-      x: x - Math.sin(heading) * APPROACH_DISTANCE,
-      z: z + Math.cos(heading) * APPROACH_DISTANCE,
-      altitudeMSL: level + APPROACH_HEIGHT,
-      heading,
-      airspeed: APPROACH_SPEED,
-    };
-    this.overlay = { landing: { x, z, heading, length: 300 }, next: { x, z } };
-    this.markers = landingMarkers(x, z, heading, level);
-    scene.add(this.markers);
+    this.level = lakeLevel(world);
+    const { x, z } = this.mark;
+    this.start = { x, z, altitudeMSL: this.level + APPROACH_HEIGHT, heading: 0, airspeed: APPROACH_SPEED };
+    this.overlay = { landing: { x, z, heading: this.mark.heading, length: 300 }, next: { x, z } };
     this.begin();
   }
 
+  /** Pick this start's landing direction from the wind now, and set the approach and markers to it. */
   begin(): void {
     this.result = undefined;
+    const heading = landingHeading(this.world, this.marina.landingAt!, this.level, this.weather.surfaceWind, {
+      distance: APPROACH_DISTANCE,
+      height: APPROACH_HEIGHT,
+    });
+    if (!this.markers || heading !== this.mark.heading) {
+      if (this.markers) disposeGroup(this.markers);
+      this.mark.heading = heading;
+      this.markers = landingMarkers(this.mark.x, this.mark.z, heading, this.level);
+      this.scene.add(this.markers);
+    }
+    this.start.x = this.mark.x - Math.sin(heading) * APPROACH_DISTANCE;
+    this.start.z = this.mark.z + Math.cos(heading) * APPROACH_DISTANCE;
+    this.start.heading = heading;
+    this.overlay.landing!.heading = heading;
     this.at.x = this.start.x;
     this.at.z = this.start.z;
   }
@@ -111,13 +127,21 @@ export class LandingChallenge implements Activity {
       title: this.title,
       lines: [
         `Mark ${formatDistance(d)} · bearing ${pad3(deg(bearing(this.at.x, this.at.z, this.mark.x, this.mark.z)))}°`,
-        `Land heading ${pad3(deg(this.mark.heading))}° · gently, on the ring`,
+        `Land heading ${pad3(deg(this.mark.heading))}° · ${this.windNote()}`,
       ],
     };
   }
 
   dispose(): void {
-    disposeGroup(this.markers);
+    if (this.markers) disposeGroup(this.markers);
+  }
+
+  /** How the wind sits for this landing, for the card. */
+  private windNote(): string {
+    const w = this.weather.surfaceWind;
+    if (w.speed < CALM_WIND) return 'gently, on the ring';
+    const gap = headingGap(this.mark.heading, w.from);
+    return gap <= Math.PI / 4 ? 'into the wind' : gap <= (Math.PI * 2) / 3 ? 'crosswind' : 'downwind';
   }
 
   private score(t: Touchdown): void {

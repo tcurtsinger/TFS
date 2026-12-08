@@ -1,16 +1,22 @@
 /**
  * Marina docks on Lake Travis (layouts in marinaDocks.ts): floating walkways, covered and open slips
  * with boats in about two of three, gangways up to the shore, and a windsock on the shore at each
- * marina that swings and fills with the wind. Each marina is one merged mesh (one draw call); the
- * five windsocks are one more.
+ * marina that swings and fills with the wind. Each marina's docks are one merged mesh (one draw
+ * call); the five windsocks are one more.
+ *
+ * The boats in the slips are the lake's own models (boatModels.ts, without their crews), with cabin
+ * cruisers in the long slips and sailboats at Austin Yacht Club: one instanced mesh per kind per
+ * marina, drawn within NEAR of the camera. Farther off, each marina's boats are simple boxes in one
+ * mesh.
  *
  * The decks are solid: `deckAt` gives their top for the world's `heightAt`, so a float or wingtip
  * strike says what it hit, and the landing picker sees them as obstacles.
  */
 import {
   BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4,
-  Mesh, MeshLambertMaterial, Quaternion, Vector3,
+  Mesh, MeshLambertMaterial, Quaternion, Vector3, type MeshStandardMaterial, type Texture,
 } from 'three';
+import { bassBoat, boatMaterial, cruiser, pontoonBoat, sailboat, skiBoat, type BoatShape } from './boatModels';
 import type { Weather, World } from '../core/contracts';
 import { landmark } from '../core/landmarks';
 import type { MarinaDocks } from './marinaDocks';
@@ -28,6 +34,10 @@ const RIDGE = 5.5;
 const OVERHANG = 0.5;
 /** Slips with a boat in them. */
 const OCCUPIED = 0.65;
+/** The slips' boats are models within this distance of the camera, boxes beyond it, m. */
+export const NEAR = 1_500;
+/** A boat may stand this far out past the end of its slip, m. */
+const OVERHANG_SLIP = 1.2;
 /** Gangways: deck this far over the ground, built in pieces this long, m. */
 const RAMP_CLEAR = 0.35;
 const RAMP_STEP = 3;
@@ -53,6 +63,65 @@ const COLORS = {
 
 type Ground = Pick<World, 'heightAt'>;
 
+/** A kind of boat for the slips: its shape and the colours its tinted part comes in. */
+interface SlipKind {
+  name: string;
+  shape: BoatShape;
+  /** Topsides (the pontoon's fence, the sailboat's sail cover). */
+  tints: readonly number[];
+  /** From the model's origin forward to its bow, m. */
+  bow: number;
+}
+
+function slipKind(name: string, shape: BoatShape, tints: readonly number[]): SlipKind {
+  shape.geometry.computeBoundingBox();
+  return { name, shape, tints, bow: -shape.geometry.boundingBox!.min.z };
+}
+
+/** Power boats shortest first; then the sailboat. Built once (shared by every Docks). */
+let KINDS: SlipKind[] | null = null;
+const SAIL = 5;
+function slipKinds(): SlipKind[] {
+  KINDS ??= [
+    slipKind('bass boats', bassBoat(false), [0xa3171d, 0x1d3f9a, 0x1f6b3a, 0x3a3d44]),
+    slipKind('ski boats', skiBoat(false, false), [0xf2f1ec, 0xc0392b, 0x1f3a68, 0x222326, 0x9aa3ab]),
+    slipKind('wake boats', skiBoat(true, false), [0x222326, 0x1f3a68, 0x6c1f2a, 0xd9d9d4]),
+    slipKind('pontoon boats', pontoonBoat(false), [0xc7ccd1, 0xcdbb94, 0x2a3d63, 0xe8e8e4]),
+    slipKind('cruisers', cruiser(), [0xf2f1ec, 0xf2f1ec, 0xe9e6dc, 0x23395a, 0x8c2f27, 0x222326]),
+    slipKind('sailboats', sailboat(), [0x1f4e79, 0x2a3d63, 0xb9a27c, 0x3b4a3c, 0x6e2a2a]),
+  ];
+  return KINDS;
+}
+
+/** A boat in a slip: which kind, where its origin is, which way its bow points, its size and colour. */
+export interface SlipBoat {
+  kind: number;
+  x: number;
+  z: number;
+  /** Turn about +y that points the model's bow (−z) along `bow`. */
+  yaw: number;
+  scale: number;
+  tint: number;
+  /** Length over all, m, and the far box's centre, bow and across directions. */
+  length: number;
+  centre: Vector3;
+  bowDir: Vector3;
+  across: Vector3;
+  r: number;
+}
+
+/** One marina's boats: the far boxes, the near models, and where the marina is. */
+interface Fleet {
+  boats: SlipBoat[];
+  far: Mesh;
+  models: InstancedMesh[];
+  near: boolean;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 /** A row's footprint for `deckAt`: centre, unit direction, half length and half width. */
 interface Footprint {
   cx: number;
@@ -76,30 +145,78 @@ interface Marina {
 
 export class Docks {
   readonly group = new Group();
+  /** The boats in the slips (far boxes and near models), in `group`. */
+  readonly boats = new Group();
   private readonly marinas: Marina[] = [];
+  private readonly fleets: Fleet[] = [];
+  private readonly boatMaterial: MeshStandardMaterial;
   private readonly socks: InstancedMesh;
   private readonly sockAt: { x: number; y: number; z: number; yaw: number; droop: number }[] = [];
   private time = 0;
 
   constructor(layouts: readonly MarinaDocks[], private readonly level: number, ground: Ground) {
     this.group.name = 'marinas';
+    this.boats.name = 'slip boats';
     const material = new MeshLambertMaterial({ vertexColors: true });
+    this.boatMaterial = boatMaterial();
+    const kinds = slipKinds();
     for (const docks of layouts) {
       const marina = footprints(docks, level, ground);
       this.marinas.push(marina);
-      const mesh = new Mesh(buildMarina(docks, marina, level, ground), material);
+      const boats: SlipBoat[] = [];
+      const mesh = new Mesh(buildMarina(docks, marina, level, ground, kinds, boats), material);
       mesh.name = `${marina.name} docks`;
-      mesh.position.set((marina.minX + marina.maxX) / 2, 0, (marina.minZ + marina.maxZ) / 2);
-      mesh.geometry.translate(-mesh.position.x, 0, -mesh.position.z);
+      centreOn(mesh, marina);
       this.group.add(mesh);
+      this.fleets.push(this.fleet(marina, boats, kinds, material, level));
       const [x, z] = docks.windsock;
       this.sockAt.push({ x, y: ground.heightAt(x, z) + POLE - 0.2, z, yaw: 0, droop: 1.3 });
     }
+    this.group.add(this.boats);
     this.socks = new InstancedMesh(sockGeometry(), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), layouts.length);
     this.socks.name = 'windsocks';
     this.socks.frustumCulled = false;
     this.group.add(this.socks);
     this.update(0, null);
+  }
+
+  /** A marina's boats: boxes for afar, and an instanced mesh per kind for near the camera (hidden till then). */
+  private fleet(marina: Marina, boats: SlipBoat[], kinds: SlipKind[], material: MeshLambertMaterial, level: number): Fleet {
+    const boxes = new Boxes();
+    for (const b of boats) boat(boxes, b.centre, b.across, b.bowDir, b.length, level, b.kind === SAIL ? 'sail' : 'power', b.r, b.kind === SAIL ? undefined : b.tint);
+    const far = new Mesh(boxes.geometry(), material);
+    far.name = `${marina.name} boats (far)`;
+    centreOn(far, marina);
+    const models: InstancedMesh[] = [];
+    const color = new Color();
+    kinds.forEach((k, kind) => {
+      const mine = boats.filter((b) => b.kind === kind);
+      if (!mine.length) return;
+      const mesh = new InstancedMesh(k.shape.geometry, this.boatMaterial, mine.length);
+      mesh.name = `${marina.name} ${k.name}`;
+      mine.forEach((b, i) => {
+        _q.setFromAxisAngle(_y, b.yaw);
+        mesh.setMatrixAt(i, _m.compose(_p.set(b.x, level, b.z), _q, _s.setScalar(b.scale)));
+        mesh.setColorAt(i, color.setHex(b.tint));
+      });
+      mesh.computeBoundingSphere();
+      mesh.visible = false;
+      models.push(mesh);
+    });
+    this.boats.add(far, ...models);
+    return { boats, far, models, near: false, minX: marina.minX, maxX: marina.maxX, minZ: marina.minZ, maxZ: marina.maxZ };
+  }
+
+  /** Reflections for the slip boats' hulls and metal (the sky's environment map). */
+  setEnvironment(envMap: Texture): void {
+    this.boatMaterial.envMap = envMap;
+    this.boatMaterial.envMapIntensity = 0.7;
+    this.boatMaterial.needsUpdate = true;
+  }
+
+  /** Every boat in the slips, by marina (for checks). */
+  get slipBoats(): readonly (readonly SlipBoat[])[] {
+    return this.fleets.map((f) => f.boats);
   }
 
   /** Deck top (meters MSL) where a dock is at x/z, or -Infinity. */
@@ -127,9 +244,22 @@ export class Docks {
     return null;
   }
 
-  /** Swing the windsocks with the wind at their tops (no weather: hang them still). Call once per frame. */
-  update(dt: number, weather: Pick<Weather, 'windAt'> | null): void {
+  /**
+   * Swing the windsocks with the wind at their tops (no weather: hang them still), and draw each
+   * marina's boats as models when the camera is within NEAR of it. Call once per frame.
+   */
+  update(dt: number, weather: Pick<Weather, 'windAt'> | null, camera?: { x: number; y: number; z: number }): void {
     this.time += dt;
+    if (camera) {
+      for (const f of this.fleets) {
+        const dx = Math.max(f.minX - camera.x, 0, camera.x - f.maxX), dz = Math.max(f.minZ - camera.z, 0, camera.z - f.maxZ);
+        const near = Math.hypot(dx, camera.y - this.level, dz) < NEAR;
+        if (near === f.near) continue;
+        f.near = near;
+        f.far.visible = !near;
+        for (const m of f.models) m.visible = near;
+      }
+    }
     const k = 1 - Math.exp(-dt / 0.6);
     this.sockAt.forEach((s, i) => {
       if (weather) {
@@ -153,6 +283,7 @@ const _q2 = new Quaternion();
 const _m = new Matrix4();
 const _p = new Vector3();
 const _one = new Vector3(1, 1, 1);
+const _s = new Vector3();
 const _y = new Vector3(0, 1, 0);
 const _z = new Vector3(0, 0, 1);
 
@@ -190,6 +321,12 @@ function footprints(docks: MarinaDocks, level: number, ground: Ground): Marina {
     }
   }
   return m;
+}
+
+/** Put a mesh built in world coordinates at its marina's centre (precision far from the origin). */
+function centreOn(mesh: Mesh, marina: Marina): void {
+  mesh.position.set((marina.minX + marina.maxX) / 2, 0, (marina.minZ + marina.maxZ) / 2);
+  mesh.geometry.translate(-mesh.position.x, 0, -mesh.position.z);
 }
 
 /** Deterministic 0..1 from integers. */
@@ -250,8 +387,11 @@ const _b = new Vector3();
 const _d = new Vector3();
 const UP = new Vector3(0, 1, 0);
 
-/** One marina's docks, boats, roofs, gangways and windsock pole, in world coordinates. */
-function buildMarina(docks: MarinaDocks, marina: Marina, level: number, ground: Ground): BufferGeometry {
+/**
+ * One marina's docks, roofs, gangways and windsock pole, in world coordinates; the boats for its
+ * slips go in `boats`.
+ */
+function buildMarina(docks: MarinaDocks, marina: Marina, level: number, ground: Ground, kinds: SlipKind[], boats: SlipBoat[]): BufferGeometry {
   const out = new Boxes();
   const deckY = level + DECK_TOP - DECK_DEPTH / 2;
   docks.rows.forEach((row, n) => {
@@ -299,10 +439,24 @@ function buildMarina(docks: MarinaDocks, marina: Marina, level: number, ground: 
         if (h > OCCUPIED) continue;
         const outward = v.clone().multiplyScalar(side);
         const r = hash(k, n * 31 + side);
-        // Sailboats are longer than these slips and stand out past the fingers.
-        const length = docks.boats === 'sail' ? 7 + 2.5 * r : Math.min(11, Math.max(4.5, depth * (0.75 + 0.25 * r)));
-        const centre = at(a + SLIP / 2, side * (WALKWAY / 2 + 0.4 + length / 2), 0).clone();
-        boat(out, centre, u, outward.negate(), length, level, docks.boats, r);
+        // Sailboats are longer than these slips and stand out past the fingers. Power slips take a
+        // boat that fits (bigger ones more often in bigger slips); a small slip, a smaller bass boat.
+        let kind = SAIL, scale = (7 + 2.5 * r) / kinds[SAIL].shape.length;
+        if (docks.boats !== 'sail') {
+          const room = depth + OVERHANG_SLIP;
+          const fit = kinds.slice(0, SAIL).filter((kd) => kd.shape.length <= room);
+          kind = fit.length ? kinds.indexOf(fit[Math.min(fit.length - 1, Math.floor(Math.sqrt(r) * fit.length))]) : 0;
+          scale = Math.min(1, room / kinds[kind].shape.length);
+        }
+        const K = kinds[kind], length = K.shape.length * scale;
+        const bowDir = outward.clone().negate();
+        const nose = WALKWAY / 2 + 0.4;
+        const origin = at(a + SLIP / 2, side * (nose + K.bow * scale), 0).clone();
+        boats.push({
+          kind, x: origin.x, z: origin.z, yaw: Math.atan2(-bowDir.x, -bowDir.z), scale,
+          tint: K.tints[Math.floor(hash(k + 7, n * 13 + side) * K.tints.length)],
+          length, centre: at(a + SLIP / 2, side * (nose + length / 2), 0).clone(), bowDir, across: u.clone(), r,
+        });
       }
     }
     if (row.kind !== 'covered') return;
@@ -327,12 +481,13 @@ function buildMarina(docks: MarinaDocks, marina: Marina, level: number, ground: 
 }
 
 /**
- * A boat `length` long, centred at `c` on the water, its bow pointing along `bow` (toward the walkway);
- * `u` is across it. Motorboats get a console or a canvas top; sailboats a cabin, mast and boom.
+ * A far-off boat in boxes: `length` long, centred at `c` on the water, its bow pointing along `bow`
+ * (toward the walkway); `u` is across it. Motorboats get a console or a canvas top; sailboats a
+ * cabin, mast and boom. `color`: the hull's (else one picked by `r`).
  */
-function boat(out: Boxes, c: Vector3, u: Vector3, bow: Vector3, length: number, level: number, kind: 'power' | 'sail', r: number): void {
+function boat(out: Boxes, c: Vector3, u: Vector3, bow: Vector3, length: number, level: number, kind: 'power' | 'sail', r: number, color?: number): void {
   const beam = Math.min(3.4, Math.max(2, length * 0.34));
-  const hull = COLORS.hulls[Math.floor(r * 97) % COLORS.hulls.length];
+  const hull = color ?? COLORS.hulls[Math.floor(r * 97) % COLORS.hulls.length];
   const body = length - beam / 2;
   const y = level + 0.3;
   // Hull, then a pointed bow: a square turned 45 degrees at the front end.

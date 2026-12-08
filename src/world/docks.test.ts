@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Mesh } from 'three';
+import type { InstancedMesh, Mesh } from 'three';
 import { LANDMARKS, landmark } from '../core/landmarks';
 import { landingClear } from '../activities/landingDirection';
 import { bakedTerrain } from './bakedTerrain.testutil';
-import { DECK_TOP, Docks } from './docks';
+import { DECK_TOP, Docks, NEAR } from './docks';
 import { MARINA_DOCKS, type DockRow } from './marinaDocks';
 
 const DEG = Math.PI / 180;
@@ -121,16 +121,63 @@ describe('marina docks', async () => {
   });
 
   it('builds one mesh per marina plus the windsocks, within a triangle budget', () => {
-    const meshes = docks.group.children as Mesh[];
-    expect(meshes.length).toBe(MARINA_DOCKS.length + 1);
+    const meshes = docks.group.children.filter((c) => c.name.endsWith(' docks')) as Mesh[];
+    expect(meshes.length).toBe(MARINA_DOCKS.length);
+    expect(docks.group.children.at(-1)!.name).toBe('windsocks');
     let triangles = 0;
-    for (const mesh of meshes.slice(0, -1)) {
+    for (const mesh of meshes) {
       const pos = mesh.geometry.getAttribute('position');
       triangles += pos.count / 3;
       for (let i = 0; i < pos.count; i += 97) expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
     }
     expect(triangles).toBeGreaterThan(5_000);
     expect(triangles).toBeLessThan(150_000);
+  });
+
+  it('fills about two slips in three, on the water, with sailboats only at the yacht club', () => {
+    const all = docks.slipBoats.flat();
+    expect(all.length).toBeGreaterThan(600);
+    MARINA_DOCKS.forEach((m, i) => {
+      const boats = docks.slipBoats[i];
+      const sail = boats.filter((b) => b.kind === 5).length;
+      if (m.boats === 'sail') expect(sail, m.id).toBe(boats.length);
+      else {
+        expect(sail, m.id).toBe(0);
+        // A mix of kinds in every power marina.
+        expect(new Set(boats.map((b) => b.kind)).size, m.id).toBeGreaterThanOrEqual(3);
+      }
+      for (const b of boats) {
+        // Bow, middle and stern all over Lake Travis's water, not the bank.
+        for (const f of [-0.45, 0, 0.45]) {
+          const x = b.centre.x + b.bowDir.x * f * b.length, z = b.centre.z + b.bowDir.z * f * b.length;
+          expect(terrain.waterLevelAt(x, z), `${m.id} ${f}`).not.toBeNull();
+        }
+        expect(b.scale).toBeGreaterThan(0.7);
+        expect(b.scale).toBeLessThanOrEqual(1.15);
+      }
+    });
+  });
+
+  it('draws the slip boats as models near the camera and as boxes far off, within a triangle budget', () => {
+    const at = (name: string) => docks.boats.children.filter((c) => c.name.startsWith(name));
+    const lakeway = landmark('lakeway-marina');
+    docks.update(0, null, { x: lakeway.x, y: level + 100, z: lakeway.z });
+    const near = at('Lakeway Marina ') as InstancedMesh[];
+    const models = near.filter((c) => !c.name.endsWith('(far)'));
+    expect(models.length).toBeGreaterThanOrEqual(3);
+    for (const m of models) expect(m.visible).toBe(true);
+    expect(near.find((c) => c.name.endsWith('(far)'))!.visible).toBe(false);
+    // Another marina, farther than NEAR, stays boxes.
+    const yc = landmark('austin-yacht-club');
+    expect(Math.hypot(yc.x - lakeway.x, yc.z - lakeway.z)).toBeGreaterThan(NEAR + 1_000);
+    expect(at('Austin Yacht Club ').find((c) => c.name.endsWith('(far)'))!.visible).toBe(true);
+    // The busiest marina's models, all drawn: under 150k triangles.
+    for (const f of MARINA_DOCKS.map((m) => at(`${landmark(m.id).name} `).filter((c) => !c.name.endsWith('(far)')) as InstancedMesh[])) {
+      const tris = f.reduce((sum, m) => sum + (m.geometry.getAttribute('position').count / 3) * m.count, 0);
+      expect(tris).toBeLessThan(150_000);
+    }
+    docks.update(0, null, { x: 50_000, y: level + 100, z: 50_000 });
+    for (const m of models) expect(m.visible).toBe(false);
   });
 
   it('turns the windsocks downwind and lifts them with the wind', () => {

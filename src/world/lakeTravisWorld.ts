@@ -128,6 +128,7 @@ export class LakeTravisWorld implements World {
     const travis = meta.lakes.find((l) => l.name === 'Lake Travis');
     if (!travis) throw new Error('terrain: no Lake Travis');
     this.docks = new Docks(MARINA_DOCKS, travis.level, terrain);
+    this.docks.setEnvironment(this.sky.envMap);
     this.root.add(this.docks.group);
     // Before the trees: they keep off anything structureAt names, roofs included.
     this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos, level.buildingRadius) : null;
@@ -222,7 +223,7 @@ export class LakeTravisWorld implements World {
     if (this.buildings?.group.visible) this.buildings.update(camera.position);
     this.sky.update(camera.position);
     this.water.update(dt, this.weather, this);
-    this.docks.update(dt, this.weather);
+    this.docks.update(dt, this.weather, camera.position);
     this.coreChunks.update(camera);
     this.ringChunks.update(camera);
   }

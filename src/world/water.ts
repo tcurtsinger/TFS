@@ -1,7 +1,8 @@
 /**
  * Lake surfaces: one flat mesh per lake and grid at that lake's level, covering every cell with a
  * corner in the lake (the shore rises through it). Small waves come from two generated normal maps
- * drifting downwind; the sky is reflected through an environment map.
+ * drifting downwind. They reflect the sky through an environment map, or on high graphics the lake's
+ * mirror image of everything above the water (reflection.ts): shores, trees, docks, boats, the aircraft.
  *
  * The water shows the wind (waterWind.ts): glassy in a calm, rougher and darker as the wind rises,
  * darker cat's-paws where the weather's gusts are (the shader runs the weather's own gust noise, so a
@@ -22,6 +23,7 @@ import type { Rect } from './terrainChunks';
 import type { World } from '../core/contracts';
 import type { GustField } from '../weather/lakeWeather';
 import { SHORE_GLSL, type ShoreUniforms } from './shoreShader';
+import type { MirrorUniforms } from './reflection';
 import {
   FULL_ROUGH_WIND, GLASSY_WIND, WHITECAP_FROM, WHITECAP_FULL, WHITECAP_MAX, buildFetchMap, type FetchMap,
 } from './waterWind';
@@ -41,6 +43,30 @@ const REFETCH_TURN = 0.035;
 /** The shallows the bed shows through, and the band foam laps in, m out from the waterline. */
 const SHALLOWS = 7;
 const LAP_BAND = 2.4;
+
+/**
+ * The lake's mirror image (reflection.ts). `mirrorSeen(n)`: what the water shows along the eye's ray
+ * reflected about the (view-space) normal n, read where that ray is uMirrorReach past the water (less
+ * for water nearer the eye). On flat water that is exactly the mirror image where the water is; the
+ * ripples' tilt moves it about, more for a steeper slope. The reach is short (a few metres) because the
+ * wave maps are steeper than real calm water: glassy water stays a clear mirror, and a breeze breaks
+ * the reflection up.
+ */
+const MIRROR_GLSL = /* glsl */ `
+  uniform sampler2D uMirror;
+  uniform mat4 uMirrorMatrix;
+  uniform float uMirrorLevel;
+  uniform float uMirrorOn;
+  uniform float uMirrorReach;
+  vec3 mirrorSeen(vec3 viewNormal) {
+    vec3 eye = vWaterPos - cameraPosition;
+    float far_ = length(eye);
+    vec3 ray = reflect(eye / far_, inverseTransformDirection(viewNormal, viewMatrix));
+    ray.y = abs(ray.y);
+    vec4 m = uMirrorMatrix * vec4(vWaterPos + ray * min(far_, uMirrorReach), 1.0);
+    return textureLod(uMirror, m.xy / max(m.w, 1e-3), 0.0).rgb;
+  }
+`;
 
 /** The weather's gust noise (weather/noise.ts hash3, valueNoise3, fbm3), exactly, in GLSL. */
 const GUST_GLSL = /* glsl */ `
@@ -118,6 +144,8 @@ export class Water {
     private readonly shelterBounds?: Rect,
     /** Distance from the waterline over the detailed area (no shore effects without it). */
     shore?: ShoreUniforms,
+    /** The lake's mirror image (reflection.ts): reflected in place of the sky where it is on. */
+    mirror?: MirrorUniforms,
   ) {
     this.mapA = waveNormalMap(1);
     this.mapB = waveNormalMap(2);
@@ -146,12 +174,16 @@ export class Water {
         Object.assign(shader.uniforms, shore);
         shader.defines = { ...shader.defines, SHORE_MAP: '' };
       }
+      if (mirror) {
+        Object.assign(shader.uniforms, mirror);
+        shader.defines = { ...shader.defines, LAKE_MIRROR: '' };
+      }
       shader.vertexShader = patch(shader.vertexShader, [
         ['#include <common>', '#include <common>\nvarying vec3 vWaterPos;'],
         ['#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'],
       ]);
       shader.fragmentShader = patch(shader.fragmentShader, [
-        ['#include <common>', `#include <common>\n${GUST_GLSL}\n#ifdef SHORE_MAP\n${SHORE_GLSL}\n#endif`],
+        ['#include <common>', `#include <common>\n${GUST_GLSL}\n#ifdef SHORE_MAP\n${SHORE_GLSL}\n#endif\n#ifdef LAKE_MIRROR\n${MIRROR_GLSL}\n#endif`],
         [
           '#include <normal_fragment_begin>',
           /* glsl */ `#include <normal_fragment_begin>
@@ -170,6 +202,17 @@ export class Water {
         ],
         ['#include <normal_fragment_maps>', patch(ShaderChunk.normal_fragment_maps, [['mapN.xy *= normalScale;', 'mapN.xy *= normalScale * waterDetail * mix(0.02, 0.32, waterRough);']])],
         ['#include <clearcoat_normal_fragment_maps>', patch(ShaderChunk.clearcoat_normal_fragment_maps, [['clearcoatMapN.xy *= clearcoatNormalScale;', 'clearcoatMapN.xy *= clearcoatNormalScale * waterDetail * mix(0.015, 0.26, waterRough);']])],
+        [
+          '#include <lights_fragment_maps>',
+          /* glsl */ `#include <lights_fragment_maps>
+          #ifdef LAKE_MIRROR
+          // The mirror image in place of the sky, on the lake it was drawn for.
+          if (uMirrorOn > 0.5 && abs(vWaterPos.y - uMirrorLevel) < 0.5) {
+            radiance = mirrorSeen(geometryNormal) * envMapIntensity;
+            clearcoatRadiance = mirrorSeen(geometryClearcoatNormal) * envMapIntensity;
+          }
+          #endif`,
+        ],
         [
           '#include <aomap_fragment>',
           /* glsl */ `#include <aomap_fragment>
@@ -221,7 +264,11 @@ export class Water {
               // into the bank instead of ending in a line.
               float shallow = 1.0 - smoothstep(0.0, ${glsl(SHALLOWS)}, out_);
               outgoingLight *= mix(vec3(1.0), vec3(0.86, 1.04, 0.96), shallow * 0.6);
-              diffuseColor.a *= mix(1.0, 0.55, shallow) * smoothstep(-0.05, 0.5, out_);
+              float thin = mix(1.0, 0.55, shallow);
+              diffuseColor.a *= thin * smoothstep(-0.05, 0.5, out_);
+              // The thinner water lets the bed show, but what the surface reflects stays as strong (the
+              // alpha would scale it with the rest): add back what it takes off the reflection.
+              outgoingLight += (reflectedLight.indirectSpecular + clearcoatSpecularIndirect) * (1.0 / thin - 1.0);
               // Lapping: lines running in to the shore, broken along it, and the swash at the edge;
               // stronger on rougher water, faint in a glassy cove.
               float along = wValue(vec3(vWaterPos.xz / 3.5, uWaterTime * 0.12), 9) * 0.5 + 0.5;
@@ -246,7 +293,7 @@ export class Water {
         ],
       ]);
     };
-    this.material.customProgramCacheKey = () => (shore ? 'lake-water-v3-shore-v1' : 'lake-water-v3');
+    this.material.customProgramCacheKey = () => `lake-water-v3${shore ? '-shore-v2' : ''}${mirror ? '-mirror-v1' : ''}`;
     for (const { grid, hole } of grids) {
       for (const lake of lakes) {
         const geometry = lakeGeometry(grid, lake, hole);

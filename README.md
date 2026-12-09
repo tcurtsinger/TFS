@@ -42,8 +42,15 @@ at high until the frame rate in flight stays under 45 fps for 5 s (after the fir
 then drops to low once, says so, and starts at low on later visits; picking a level forgets that
 (`src/core/autoGraphics.ts`). Low draws one pixel per CSS pixel
 on high-density screens, keeps the 0.5 m photos by the water only within 500 m, draws plainer
-tree crowns (80 triangles, no leaf clumps), and shortens the trees' range to 1.5 km and the
-buildings' to 2 km (`src/core/graphics.ts`).
+tree crowns (80 triangles, no leaf clumps), shortens the trees' range to 1.5 km and the
+buildings' to 2 km, and has the lakes reflect only the sky (`src/core/graphics.ts`).
+
+**Reflections:** on high, the lake mirrors the shores, trees, docks, boats, bridges, clouds and the
+aircraft itself (`src/world/reflection.ts`). Each frame the scene is drawn a second time, at half
+size, from the camera mirrored in the water and cut at the water's surface. The water reads it in
+place of the sky's reflection, broken up by the ripples: sharp on glassy water, scattered in a
+breeze. Only the lake under or nearest the camera is mirrored, and none is drawn when no lake is in
+view.
 
 ## Layout
 - `src/core` — shared contracts (`contracts.ts`), lat/lon ↔ world (`geo.ts`), fixed-step loop.

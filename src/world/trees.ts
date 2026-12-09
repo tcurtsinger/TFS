@@ -20,6 +20,7 @@ import type { World } from '../core/contracts';
 import { GRAPHICS, type GraphicsLevel } from '../core/graphics';
 import type { GroundPhotos } from './photos';
 import { crownSteps, type CrownSet } from './treeCrowns';
+import { TreeGrid } from './treeStrikes';
 
 /** Meters between tree spots (each spot gets at most one tree, jittered within it). */
 export const TREE_SPACING = 9;
@@ -236,6 +237,8 @@ interface Block {
    * on the real crowns of (treeCrowns.ts).
    */
   sharp?: number;
+  /** Where its trees stand, for what the aircraft hits (near tiles and the ring's blocks). */
+  grid?: TreeGrid;
 }
 
 /**
@@ -348,6 +351,18 @@ export class Trees {
     return n;
   }
 
+  /**
+   * "a tree" if (x, y, z) is inside a tree on screen (a near tile's, or a ring block's past the
+   * detailed area), else null. None while the trees are hidden.
+   */
+  obstacleAt(x: number, y: number, z: number): string | null {
+    if (!this.group.visible) return null;
+    for (const blocks of [this.blocks, this.farBlocks]) {
+      for (const b of blocks.values()) if (b.grid?.hit(x, y, z, b.mesh.count)) return 'a tree';
+    }
+    return null;
+  }
+
   update(camera: Vector3): void {
     const { minX, minZ, tiles } = this.photos.meta.core;
     const { size, nx, nz } = tiles;
@@ -430,7 +445,7 @@ export class Trees {
     }
     const mesh = this.instances(set, t.d < ROUND_NEAR ? this.round : this.rough);
     mesh.count = Math.ceil(set.count * share(t.d, radius));
-    this.blocks.set(t.tile, { mesh, trees: set.count, cx: x0 + half, cz: z0 + half, sharp: mask });
+    this.blocks.set(t.tile, { mesh, trees: set.count, cx: x0 + half, cz: z0 + half, sharp: mask, grid: new TreeGrid(set, false) });
     this.group.add(mesh);
     return true;
   }
@@ -575,7 +590,10 @@ export class Trees {
     const mesh = this.instances(set, this.farCrown, next.inCore ? this.farMaterial : this.ringMaterial);
     mesh.name = next.inCore ? 'trees (far block)' : 'trees (ring block)';
     mesh.count = Math.ceil(set.count * farShare(next.d, far));
-    this.farBlocks.set(next.key, { mesh, trees: set.count, cx: next.x + size / 2, cz: next.z + size / 2 });
+    // The ring's trees stand fully grown right round the camera (no near trees out there): solid too.
+    this.farBlocks.set(next.key, {
+      mesh, trees: set.count, cx: next.x + size / 2, cz: next.z + size / 2, grid: next.inCore ? undefined : new TreeGrid(set, true),
+    });
     this.group.add(mesh);
   }
 

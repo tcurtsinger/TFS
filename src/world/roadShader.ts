@@ -140,11 +140,12 @@ export const ROAD_GLSL = /* glsl */ `
   /**
    * The ground with the roads painted over it, at xz. dpx, dpy: how xz changes to the next pixel
    * right and down (dFdx, dFdy, taken by the caller outside any branch). Under a bridge deck the
-   * ground is shaded instead (it hides the photo's own picture of the deck, and reads as its shadow).
+   * ground is shaded instead (it hides the photo's own picture of the deck, and reads as its shadow),
+   * with the Roads switch on or off.
    */
   vec3 roadPaint(vec3 ground, vec2 xz, vec2 dpx, vec2 dpy) {
     vec2 g = (xz - roadGrid.xy) / roadGrid.z;
-    if (roadsOn < 0.5 || any(lessThan(g, vec2(0.0))) || any(greaterThanEqual(g, roadGridN))) return ground;
+    if (any(lessThan(g, vec2(0.0))) || any(greaterThanEqual(g, roadGridN))) return ground;
     ivec4 cell = ivec4(texelFetch(roadCells, ivec2(g), 0) * 255.0 + 0.5);
     int count = cell.a;
     if (count == 0) return ground;
@@ -179,6 +180,8 @@ export const ROAD_GLSL = /* glsl */ `
         shade = max(shade, cover);
         continue;
       }
+      // The Roads switch leaves the photo's roads, but not the photo's deck under a 3D one.
+      if (roadsOn < 0.5) continue;
       float id = floor(code / 128.0);
       if (mod(floor(code / 64.0), 2.0) > 0.5) gravel = max(gravel, cover); else paved = max(paved, cover);
       if (cover > 0.5) {

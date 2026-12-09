@@ -47,7 +47,8 @@ export class ActivityPanel {
     this.shown = key;
 
     this.card.classList.toggle('on', !!st && !r);
-    this.results.classList.toggle('on', !!r && r.good && !paused && !crashed);
+    // A crash has its own screen; any other end (a finish, a missed gap) gets the results card.
+    this.results.classList.toggle('on', !!r && !paused && !crashed);
     if (!st) return;
     if (!r) {
       this.card.innerHTML = `

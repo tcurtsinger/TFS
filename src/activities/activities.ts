@@ -1,5 +1,5 @@
 /**
- * The activity being flown: free flight (none), a scenic tour, or a landing challenge.
+ * The activity being flown: free flight (none), a scenic tour, the run under RM 620, or a landing challenge.
  * Picking one goes through the reset action, so the throttle and trim reset with the aircraft.
  */
 import type { Scene } from 'three';
@@ -7,11 +7,12 @@ import type { Aircraft, Weather, World } from '../core/contracts';
 import { LANDMARKS } from '../core/landmarks';
 import type { Activity, ActivityStatus } from './activity';
 import { FlightLog } from './flightLog';
+import { BRIDGE_RUN, BridgeRun, bestBridgeRunText } from './bridgeRun';
 import { bestLandingText, LandingChallenge } from './landingChallenge';
 import { bestTourText, ScenicTour, TOURS } from './tour';
 
 export interface ActivityChoice {
-  /** 'free', a tour id ('tour', 'tour-uplake') or 'landing:<marina id>'. */
+  /** 'free', a tour id ('tour', 'tour-uplake'), 'bridge-rm620' or 'landing:<marina id>'. */
   id: string;
   label: string;
   /** One line on what it is, for the menu. */
@@ -45,6 +46,7 @@ export class Activities {
     const list: ActivityChoice[] = [
       { id: 'free', label: 'Free flight', about: 'Fly anywhere over the lake, from the main basin above Mansfield Dam. Land on the water any time.' },
       ...TOURS.map((t) => ({ id: t.id, label: t.title, about: `Fly through the gates in order, against the clock: ${t.detail}`, best: bestTourText(t.id) })),
+      { id: BRIDGE_RUN.id, label: BRIDGE_RUN.title, about: BRIDGE_RUN.about, best: bestBridgeRunText() },
     ];
     for (const l of LANDMARKS) {
       if (!l.landingAt) continue;
@@ -65,6 +67,7 @@ export class Activities {
     this.current = null;
     const tour = TOURS.find((t) => t.id === id);
     if (tour) this.current = new ScenicTour(this.scene, this.world, tour);
+    else if (id === BRIDGE_RUN.id) this.current = new BridgeRun(this.scene, this.world);
     else if (id.startsWith('landing:')) this.current = new LandingChallenge(this.scene, this.world, this.weather, id.slice('landing:'.length));
   }
 

@@ -22,17 +22,22 @@ export interface DockRow {
   to: readonly [number, number];
   /** Across, meters (slips included). */
   width: number;
+  /** This row's roof colour, or its boats, where they differ from the marina's. */
+  roof?: number;
+  boats?: 'power' | 'sail';
 }
 
 export interface MarinaDocks {
-  /** The marina's landmark id (core/landmarks.ts). */
+  /** The marina's landmark id (core/landmarks.ts); for one that isn't a landmark, a label. */
   id: string;
+  /** Not a landmark (otherMarinas.ts): no name in a crash, no windsock, no landing mark. */
+  unnamed?: true;
   /** Roof color of its covered slips. */
   roof?: number;
   /** Motorboats, or sailboats with masts. */
   boats: 'power' | 'sail';
-  /** A windsock on the shore, world meters (x, z). */
-  windsock: readonly [number, number];
+  /** A windsock on the shore, world meters (x, z); the landmark marinas have one. */
+  windsock?: readonly [number, number];
   rows: readonly DockRow[];
 }
 

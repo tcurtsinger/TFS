@@ -1,13 +1,14 @@
 /**
  * Marina docks on Lake Travis (layouts in marinaDocks.ts): floating walkways, covered and open slips
  * with boats in about two of three, gangways up to the shore, and a windsock on the shore at each
- * marina that swings and fills with the wind. Each marina's docks are one merged mesh (one draw
- * call); the five windsocks are one more.
+ * landmark marina that swings and fills with the wind. Each landmark marina's docks are one merged
+ * mesh (one draw call); the other marinas (otherMarinas.ts) are merged per GROUP_TILE square, and the
+ * windsocks are one more.
  *
  * The boats in the slips are the lake's own models (boatModels.ts, without their crews), with cabin
- * cruisers in the long slips and sailboats at Austin Yacht Club: one instanced mesh per kind per
- * marina, drawn within NEAR of the camera. Farther off, each marina's boats are simple boxes in one
- * mesh.
+ * cruisers in the long slips and sailboats at the sailing clubs: one instanced mesh per kind per
+ * marina (or group), drawn within NEAR of the camera. Farther off, each one's boats are simple boxes in
+ * one mesh.
  *
  * The decks are solid: `deckAt` gives their top for the world's `heightAt`, so a float or wingtip
  * strike says what it hit, and the landing picker sees them as obstacles.
@@ -16,6 +17,7 @@ import {
   BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4,
   Mesh, MeshLambertMaterial, Quaternion, Vector3, type MeshStandardMaterial, type Texture,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bassBoat, boatMaterial, cruiser, pontoonBoat, sailboat, skiBoat, type BoatShape } from './boatModels';
 import type { Weather, World } from '../core/contracts';
 import { landmark } from '../core/landmarks';
@@ -34,6 +36,8 @@ const RIDGE = 5.5;
 const OVERHANG = 0.5;
 /** Slips with a boat in them. */
 const OCCUPIED = 0.65;
+/** The marinas that aren't landmarks are drawn merged per square this many meters a side. */
+const GROUP_TILE = 4096;
 /** The slips' boats are models within this distance of the camera, boxes beyond it, m. */
 export const NEAR = 1_500;
 /** A boat may stand this far out past the end of its slip, m. */
@@ -135,7 +139,8 @@ interface Footprint {
 }
 
 interface Marina {
-  name: string;
+  /** Its landmark's name; null for the marinas that aren't landmarks. */
+  name: string | null;
   minX: number;
   maxX: number;
   minZ: number;
@@ -160,20 +165,38 @@ export class Docks {
     const material = new MeshLambertMaterial({ vertexColors: true });
     this.boatMaterial = boatMaterial();
     const kinds = slipKinds();
+    // Drawn together: each landmark marina alone, the others by square.
+    const groups = new Map<string, MarinaDocks[]>();
     for (const docks of layouts) {
-      const marina = footprints(docks, level, ground);
-      this.marinas.push(marina);
-      const boats: SlipBoat[] = [];
-      const mesh = new Mesh(buildMarina(docks, marina, level, ground, kinds, boats), material);
-      mesh.name = `${marina.name} docks`;
-      centreOn(mesh, marina);
+      const [x, z] = docks.rows[0].from;
+      const key = docks.unnamed ? `marinas ${Math.floor(x / GROUP_TILE)}_${Math.floor(z / GROUP_TILE)}` : docks.id;
+      groups.set(key, [...(groups.get(key) ?? []), docks]);
+    }
+    for (const [key, list] of groups) {
+      const boats: SlipBoat[] = [], geometries: BufferGeometry[] = [];
+      const bounds: Marina = { name: null, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, rows: [] };
+      for (const docks of list) {
+        const marina = footprints(docks, level, ground);
+        this.marinas.push(marina);
+        geometries.push(buildMarina(docks, marina, level, ground, kinds, boats));
+        bounds.minX = Math.min(bounds.minX, marina.minX); bounds.maxX = Math.max(bounds.maxX, marina.maxX);
+        bounds.minZ = Math.min(bounds.minZ, marina.minZ); bounds.maxZ = Math.max(bounds.maxZ, marina.maxZ);
+        if (docks.windsock) {
+          const [x, z] = docks.windsock;
+          this.sockAt.push({ x, y: ground.heightAt(x, z) + POLE - 0.2, z, yaw: 0, droop: 1.3 });
+        }
+      }
+      const name = list.length === 1 && !list[0].unnamed ? this.marinas.at(-1)!.name! : key;
+      bounds.name = name;
+      const mesh = new Mesh(geometries.length === 1 ? geometries[0] : mergeGeometries(geometries), material);
+      mesh.name = `${name} docks`;
+      centreOn(mesh, bounds);
       this.group.add(mesh);
-      this.fleets.push(this.fleet(marina, boats, kinds, material, level));
-      const [x, z] = docks.windsock;
-      this.sockAt.push({ x, y: ground.heightAt(x, z) + POLE - 0.2, z, yaw: 0, droop: 1.3 });
+      this.fleets.push(this.fleet(bounds, boats, kinds, material, level));
     }
     this.group.add(this.boats);
-    this.socks = new InstancedMesh(sockGeometry(), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), layouts.length);
+    this.socks = new InstancedMesh(sockGeometry(), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), Math.max(1, this.sockAt.length));
+    this.socks.count = this.sockAt.length;
     this.socks.name = 'windsocks';
     this.socks.frustumCulled = false;
     this.group.add(this.socks);
@@ -223,23 +246,28 @@ export class Docks {
   deckAt(x: number, z: number): number {
     for (const m of this.marinas) {
       if (x < m.minX || x > m.maxX || z < m.minZ || z > m.maxZ) continue;
-      let top = -Infinity;
-      for (const r of m.rows) {
-        const dx = x - r.cx, dz = z - r.cz;
-        const along = dx * r.ux + dz * r.uz;
-        if (Math.abs(along) > r.half || Math.abs(dz * r.ux - dx * r.uz) > r.halfWidth) continue;
-        top = Math.max(top, r.tops ? rampTop(r.tops, along + r.half) : this.level + DECK_TOP);
-      }
+      const top = this.marinaDeckAt(m, x, z);
       if (top > -Infinity) return top;
     }
     return -Infinity;
   }
 
-  /** "the Lakeway Marina docks" where a dock is at x/z, else null. */
+  private marinaDeckAt(m: Marina, x: number, z: number): number {
+    let top = -Infinity;
+    for (const r of m.rows) {
+      const dx = x - r.cx, dz = z - r.cz;
+      const along = dx * r.ux + dz * r.uz;
+      if (Math.abs(along) > r.half || Math.abs(dz * r.ux - dx * r.uz) > r.halfWidth) continue;
+      top = Math.max(top, r.tops ? rampTop(r.tops, along + r.half) : this.level + DECK_TOP);
+    }
+    return top;
+  }
+
+  /** "the Lakeway Marina docks" (or "a marina dock") where a dock is at x/z, else null. */
   nameAt(x: number, z: number): string | null {
     for (const m of this.marinas) {
       if (x < m.minX || x > m.maxX || z < m.minZ || z > m.maxZ) continue;
-      if (this.deckAt(x, z) > -Infinity) return `the ${m.name} docks`;
+      if (this.marinaDeckAt(m, x, z) > -Infinity) return m.name ? `the ${m.name} docks` : 'a marina dock';
     }
     return null;
   }
@@ -299,7 +327,7 @@ function rampTop(tops: number[], along: number): number {
 
 /** The deck footprints of a marina's rows, and its bounding box. */
 function footprints(docks: MarinaDocks, level: number, ground: Ground): Marina {
-  const m: Marina = { name: landmark(docks.id).name, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, rows: [] };
+  const m: Marina = { name: docks.unnamed ? null : landmark(docks.id).name, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, rows: [] };
   for (const row of docks.rows) {
     const [x0, z0] = row.from, [x1, z1] = row.to;
     const length = Math.hypot(x1 - x0, z1 - z0);
@@ -442,7 +470,7 @@ function buildMarina(docks: MarinaDocks, marina: Marina, level: number, ground: 
         // Sailboats are longer than these slips and stand out past the fingers. Power slips take a
         // boat that fits (bigger ones more often in bigger slips); a small slip, a smaller bass boat.
         let kind = SAIL, scale = (7 + 2.5 * r) / kinds[SAIL].shape.length;
-        if (docks.boats !== 'sail') {
+        if ((row.boats ?? docks.boats) !== 'sail') {
           const room = depth + OVERHANG_SLIP;
           const fit = kinds.slice(0, SAIL).filter((kd) => kd.shape.length <= room);
           kind = fit.length ? kinds.indexOf(fit[Math.min(fit.length - 1, Math.floor(Math.sqrt(r) * fit.length))]) : 0;
@@ -468,15 +496,17 @@ function buildMarina(docks: MarinaDocks, marina: Marina, level: number, ground: 
       _d.copy(v).multiplyScalar((side * span) / 2).setY((EAVE - RIDGE) / 2);
       _b.crossVectors(_d, _a).normalize().multiplyScalar(0.08);
       if (_b.y < 0) _b.negate();
-      out.box(_c, _a, _b, _d, docks.roof ?? COLORS.roof);
+      out.box(_c, _a, _b, _d, row.roof ?? docks.roof ?? COLORS.roof);
     }
   });
 
   // Windsock pole (the sock itself is drawn by the windsock mesh).
-  const [x, z] = docks.windsock;
-  const base = ground.heightAt(x, z);
-  out.box(_c.set(x, base + POLE / 2, z), _a.set(0.08, 0, 0), _b.set(0, POLE / 2, 0), _d.set(0, 0, 0.08), COLORS.pole);
-  out.box(_c.set(x, base + 0.3, z), _a.set(0.35, 0, 0), _b.set(0, 0.3, 0), _d.set(0, 0, 0.35), COLORS.post);
+  if (docks.windsock) {
+    const [x, z] = docks.windsock;
+    const base = ground.heightAt(x, z);
+    out.box(_c.set(x, base + POLE / 2, z), _a.set(0.08, 0, 0), _b.set(0, POLE / 2, 0), _d.set(0, 0, 0.08), COLORS.pole);
+    out.box(_c.set(x, base + 0.3, z), _a.set(0.35, 0, 0), _b.set(0, 0.3, 0), _d.set(0, 0, 0.35), COLORS.post);
+  }
   return out.geometry();
 }
 

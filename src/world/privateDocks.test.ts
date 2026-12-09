@@ -6,6 +6,7 @@ import { decodeDocks, encodeDocks, type PrivateDock } from './dockData';
 import { DOCK_DECK, DOCK_RIDGE, DockLayout, PrivateDocks } from './privateDocks';
 import { LakeChart } from './lakeChart';
 import { MARINA_DOCKS } from './marinaDocks';
+import { OTHER_MARINAS } from './otherMarinas';
 
 const dock = (o: Partial<PrivateDock> = {}): PrivateDock => ({
   x: 100, z: -200, heading: Math.PI / 6, length: 12, width: 6, covered: true, lake: 1, color: [120, 60, 40], ...o,
@@ -71,8 +72,8 @@ describe('private docks', async () => {
     }
     // Centres on our water (a few sit just over the photo's shore line where ours is a little off).
     expect(wet / baked.length).toBeGreaterThan(0.95);
-    // The traced marinas (marinaDocks.ts) aren't found again: every dock is 25 m off their rows.
-    for (const r of MARINA_DOCKS.flatMap((m) => m.rows)) {
+    // The traced marinas (marinaDocks.ts, otherMarinas.ts) aren't found again: every dock is 25 m off their rows.
+    for (const r of [...MARINA_DOCKS, ...OTHER_MARINAS].flatMap((m) => m.rows)) {
       const [ax, az] = r.from, ux = r.to[0] - ax, uz = r.to[1] - az, len2 = ux * ux + uz * uz;
       for (const d of baked) {
         const t = len2 ? Math.max(0, Math.min(1, ((d.x - ax) * ux + (d.z - az) * uz) / len2)) : 0;

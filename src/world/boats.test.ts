@@ -6,6 +6,7 @@ import { bakedTerrain } from './bakedTerrain.testutil';
 import { bakedDockLayout } from './bakedDocks.testutil';
 import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
+import { OTHER_MARINAS } from './otherMarinas';
 import { Boats, RAFT_DOCK_CLEAR, laneOffset } from './boats';
 import { AIRCRAFT_ROOM, BoatKind, RAFT_CLEAR, inLane, type Boat } from './boatPilot';
 import { DRAFT } from './lakeChart';
@@ -18,7 +19,7 @@ describe('boats on the lakes', async () => {
   const terrain = await bakedTerrain();
   const travis = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!.level;
   const austin = terrain.meta.lakes.find((l) => l.name === 'Lake Austin')!.level;
-  const docks = new Docks(MARINA_DOCKS, travis, terrain);
+  const docks = new Docks([...MARINA_DOCKS, ...OTHER_MARINAS], travis, terrain);
   const privateDocks = await bakedDockLayout(terrain);
   const deckAt = (x: number, z: number) => Math.max(docks.deckAt(x, z), privateDocks.deckAt(x, z));
   // The world's surface with the docks on it (the marinas' and the private ones), as LakeTravisWorld composes it.

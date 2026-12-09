@@ -358,8 +358,12 @@ export class Fleet {
     } else {
       g = this.pools.open.near(b.x, b.z, 600, 3500, b.rand, (x, z) => home(x, z) && seen(x, z));
     }
-    // Nothing in sight: any reachable spot nearer home, and the steering finds the way.
-    g ??= (b.kind === BoatKind.Bass ? this.pools.shore : this.pools.cruise).near(b.homeX, b.homeZ, 0, b.range, b.rand, home);
+    // Nothing in sight near home: first anywhere in sight (out of a dead end, such as the pocket
+    // between a marina's rows and its gangway), else any reachable spot nearer home, and the
+    // steering finds the way.
+    const pool = b.kind === BoatKind.Bass ? this.pools.shore : this.pools.cruise;
+    g ??= pool.near(b.x, b.z, 150, 1500, b.rand, seen);
+    g ??= pool.near(b.homeX, b.homeZ, 0, b.range, b.rand, home);
     if (g) [b.goalX, b.goalZ] = g;
   }
 

@@ -17,21 +17,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import jpeg from 'jpeg-js';
-import { geoToWorld, worldToGeo } from '../../src/core/geo.ts';
+import { geoToWorld } from '../../src/core/geo.ts';
 import { overpass } from '../osm.mjs';
+import { PHOTO_TILE, photoTile } from '../stratmap.mjs';
 import {
   ROADS_VERSION, RoadClass, RoadFlag, classOf, encodeRoads, isOneway, painted, pavedOf, shapeOf,
 } from '../../src/world/roadData.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'public/roads');
-const PHOTO_CACHE = path.join(ROOT, 'tools/.cache/stratmap-roads');
-const STRATMAP =
-  'https://imagery.geographic.texas.gov/server/rest/services/StratMap/StratMap19_NCCIR_CapArea/ImageServer/exportImage';
-
-/** Photo tiles for reading surfaces: this many metres a side, at 1 m. */
-const PHOTO_TILE = 1024;
 /** Keep roads this far past the detailed area, m (their ends still paint up to its edge). */
 const MARGIN = 50;
 /** Surface samples: every this many metres along, leaving out this much at each end (junctions). */
@@ -163,7 +157,7 @@ for (const r of roads) {
 let fetched = 0;
 for (const [key, list] of samples) {
   const [i, j] = key.split('_').map(Number);
-  const photo = await photoTile(core.minX + i * PHOTO_TILE, core.minZ + j * PHOTO_TILE);
+  const photo = await photoTile(core.minX + i * PHOTO_TILE, core.minZ + j * PHOTO_TILE, 'tfs-bake-roads/1.0');
   if (photo.fetched) fetched++;
   for (const s of list) {
     const c = photo.at(s.x, s.z);
@@ -230,43 +224,3 @@ function surfaceOf(r, g, b) {
   return (r - b) / max < 0.1 ? 'asphalt' : 'other';
 }
 
-/**
- * The state photo for a PHOTO_TILE square with north-west corner (x0, z0), at 1 m: cached in
- * tools/.cache/stratmap-roads. The service keeps pixels square in degrees, so the export is
- * PHOTO_TILE px wide and as tall as the square's latitude span needs.
- */
-async function photoTile(x0, z0) {
-  const sw = worldToGeo(x0, z0 + PHOTO_TILE), ne = worldToGeo(x0 + PHOTO_TILE, z0);
-  const W = PHOTO_TILE, deg = (ne.lon - sw.lon) / W, H = Math.round((ne.lat - sw.lat) / deg);
-  const north = sw.lat + H * deg;
-  const file = path.join(PHOTO_CACHE, `${Math.round(x0)}_${Math.round(z0)}.jpg`);
-  let fetchedNow = false;
-  if (!fs.existsSync(file)) {
-    const params = new URLSearchParams({
-      bbox: [sw.lon, sw.lat, sw.lon + W * deg, north].join(','), bboxSR: '4326', imageSR: '4326', size: `${W},${H}`,
-      format: 'jpg', compressionQuality: '85', bandIds: '0,1,2', interpolation: 'RSP_BilinearInterpolation', f: 'image',
-    });
-    for (let attempt = 0, wait = 5; ; attempt++, wait *= 2) {
-      const res = await fetch(`${STRATMAP}?${params}`, { headers: { 'User-Agent': 'tfs-bake-roads/1.0' } }).catch((e) => e);
-      if (res.ok && res.headers.get('content-type')?.includes('image')) {
-        fs.mkdirSync(PHOTO_CACHE, { recursive: true });
-        fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-        fetchedNow = true;
-        break;
-      }
-      if (attempt >= 5) throw new Error(`StratMap: ${res.status ?? res}`);
-      await new Promise((r) => setTimeout(r, wait * 1000));
-    }
-  }
-  const img = jpeg.decode(fs.readFileSync(file), { useTArray: true });
-  return {
-    fetched: fetchedNow,
-    at(x, z) {
-      const g = worldToGeo(x, z);
-      const i = Math.floor((g.lon - sw.lon) / deg), j = Math.floor((north - g.lat) / deg);
-      if (i < 0 || j < 0 || i >= img.width || j >= img.height) return null;
-      const k = (j * img.width + i) * 4;
-      return [img.data[k], img.data[k + 1], img.data[k + 2]];
-    },
-  };
-}

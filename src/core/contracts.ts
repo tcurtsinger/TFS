@@ -27,6 +27,8 @@ export interface World {
    * fly under), or null. Optional; checked at the same points as `heightAt`.
    */
   obstacleAt?(x: number, y: number, z: number): string | null;
+  /** Whether a dock (a marina's or a private one) is at x/z. Optional; landing lanes keep clear of them. */
+  dockAt?(x: number, z: number): boolean;
   /** Called once per rendered frame (water animation, terrain LOD around the camera). */
   update(dt: number, camera: PerspectiveCamera): void;
 }

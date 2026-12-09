@@ -3,6 +3,7 @@ import type { InstancedMesh, Mesh } from 'three';
 import { LANDMARKS, landmark } from '../core/landmarks';
 import { landingClear } from '../activities/landingDirection';
 import { bakedTerrain } from './bakedTerrain.testutil';
+import { bakedDockLayout } from './bakedDocks.testutil';
 import { DECK_TOP, Docks, NEAR } from './docks';
 import { MARINA_DOCKS, type DockRow } from './marinaDocks';
 
@@ -31,13 +32,16 @@ describe('marina docks', async () => {
   const terrain = await bakedTerrain();
   const level = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!.level;
   const docks = new Docks(MARINA_DOCKS, level, terrain);
-  // The world's surface with the docks on it, as LakeTravisWorld composes it.
+  const privateDocks = await bakedDockLayout(terrain);
+  const deckAt = (x: number, z: number) => Math.max(docks.deckAt(x, z), privateDocks.deckAt(x, z));
+  // The world's surface with the docks on it (the marinas' and the private ones), as LakeTravisWorld composes it.
   const surface = {
-    heightAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), docks.deckAt(x, z)),
+    heightAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), deckAt(x, z)),
     waterLevelAt: (x: number, z: number) => {
       const w = terrain.waterLevelAt(x, z);
-      return w !== null && docks.deckAt(x, z) > w ? null : w;
+      return w !== null && deckAt(x, z) > w ? null : w;
     },
+    dockAt: (x: number, z: number) => deckAt(x, z) > -Infinity,
   };
 
   it('has docks at every marina', () => {
@@ -81,12 +85,15 @@ describe('marina docks', async () => {
     }
   });
 
-  it('keeps every landing lane the picker can choose 30 m off the docks', () => {
+  it('keeps every landing lane the picker can choose 30 m off the docks, private ones too', () => {
+    // A private dock's corners and centre.
+    const privatePts = privateDocks.footprints.flatMap((f) => [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]].map(([a, b]): [number, number] =>
+      [f.x + f.ux * f.half * a - f.uz * f.halfWidth * b, f.z + f.uz * f.half * a + f.ux * f.halfWidth * b]));
     for (const m of MARINA_DOCKS) {
       const spot = landmark(m.id).landingAt!;
       // With the docks solid, the marina's own heading is still open.
       expect(landingClear(surface, spot.x, spot.z, spot.heading, level, APPROACH), m.id).toBe(true);
-      const pts = m.rows.flatMap(rowPoints);
+      const pts = [...m.rows.flatMap(rowPoints), ...privatePts.filter(([x, z]) => Math.hypot(x - spot.x, z - spot.z) < 600)];
       for (const turn of [0, 180]) {
         for (let k = -30; k <= 30; k += 5) {
           const h = spot.heading + (turn + k) * DEG;

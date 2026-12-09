@@ -29,6 +29,8 @@ import { roadUniforms } from './roadShader';
 import { RoadFlag, type Road } from './roadData';
 import { Bridges, layoutBridges } from './bridgeLayout';
 import { BridgeMeshes } from './bridges';
+import { PrivateDocks, loadDocks } from './privateDocks';
+import type { PrivateDock } from './dockData';
 import type { Boats } from './boats';
 import { GRAPHICS, type GraphicsQuality } from '../core/graphics';
 
@@ -61,6 +63,8 @@ export class LakeTravisWorld implements World {
   readonly trees: Trees | null;
   /** The marinas' docks, boats and windsocks; their decks are solid. */
   readonly docks: Docks;
+  /** Private boat docks and boathouses along the shores, solid (null if they didn't load). */
+  readonly privateDocks: PrivateDocks | null;
   /** Houses and buildings from OpenStreetMap, solid while shown (null if they didn't load). */
   readonly buildings: Buildings | null;
   /** Roads from OpenStreetMap, painted into the ground (null if they didn't load). */
@@ -84,7 +88,7 @@ export class LakeTravisWorld implements World {
     let terrainDone = 0, photosDone = 0;
     const show = () => report(0.5 * terrainDone + 0.35 * photosDone, terrainDone ? 'Loading aerial photos…' : 'Loading the lake…');
     report(0, 'Loading the lake…');
-    const [terrain, photos, buildings, roads] = await Promise.all([
+    const [terrain, photos, buildings, roads, privateDocks] = await Promise.all([
       loadTerrain(`${base}terrain/`).then((t) => ((terrainDone = 1), show(), t)),
       // The sharp photos when downloaded (npm run fetch:imagery), else the committed ones.
       GroundPhotos.load([`${base}imagery-hd/`, `${base}imagery/`], renderer, (f) => ((photosDone = f), show()), level.sharp).catch((err: unknown) => {
@@ -101,13 +105,18 @@ export class LakeTravisWorld implements World {
         console.warn('Roads unavailable:', err);
         return null;
       }),
+      // ~34 KB of private docks.
+      loadDocks(`${base}docks/`).catch((err: unknown) => {
+        console.warn('Private docks unavailable:', err);
+        return null;
+      }),
     ]);
     if (photos && options.preloadAt) {
       const at = new Vector3(options.preloadAt.x, 0, options.preloadAt.z);
       await photos.preload(at, (f) => report(0.85 + 0.15 * f, 'Loading aerial photos…'));
     }
     report(1, 'Ready');
-    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings, roads, options.graphics ?? 'high');
+    return new LakeTravisWorld(scene, renderer, terrain, photos, buildings, roads, privateDocks, options.graphics ?? 'high');
   }
 
   private constructor(
@@ -117,6 +126,7 @@ export class LakeTravisWorld implements World {
     private readonly photos: GroundPhotos | null,
     buildingData: BuildingData | null,
     roadData: readonly Road[] | null,
+    dockData: readonly PrivateDock[] | null,
     graphics: GraphicsQuality,
   ) {
     const level = GRAPHICS[graphics];
@@ -163,6 +173,8 @@ export class LakeTravisWorld implements World {
     this.docks = new Docks(MARINA_DOCKS, travis.level, terrain);
     this.docks.setEnvironment(this.sky.envMap);
     this.root.add(this.docks.group);
+    this.privateDocks = dockData ? new PrivateDocks(dockData, new Map(meta.lakes.map((l) => [l.id, l.level])), level.buildingRadius) : null;
+    if (this.privateDocks) this.root.add(this.privateDocks.group);
     // Before the trees: they keep off anything structureAt names, roofs included.
     this.buildings = buildingData ? new Buildings(buildingData, terrain, travis.level, photos, level.buildingRadius) : null;
     if (this.buildings) this.root.add(this.buildings.group);
@@ -175,7 +187,7 @@ export class LakeTravisWorld implements World {
   /** Ground, lake bottom, dam top, dock deck, roof or boat. */
   heightAt(x: number, z: number): number {
     const ground = this.terrain.heightAt(x, z);
-    const deck = this.docks.deckAt(x, z);
+    const deck = Math.max(this.docks.deckAt(x, z), this.privateDocks?.layout.deckAt(x, z) ?? -Infinity);
     const roof = this.buildings?.group.visible ? this.buildings.heightAt(x, z) : -Infinity;
     const boat = this.boats ? this.boats.deckAt(x, z) : -Infinity;
     return Math.max(ground, deck, roof, boat);
@@ -184,7 +196,8 @@ export class LakeTravisWorld implements World {
   /** The lake's level, except under a dock deck (null there: the deck is the surface). */
   waterLevelAt(x: number, z: number): number | null {
     const level = this.terrain.waterLevelAt(x, z);
-    return level !== null && this.docks.deckAt(x, z) > level ? null : level;
+    if (level === null) return null;
+    return this.docks.deckAt(x, z) > level || (this.privateDocks?.layout.deckAt(x, z) ?? -Infinity) > level ? null : level;
   }
 
   isWater(x: number, z: number): boolean {
@@ -193,9 +206,14 @@ export class LakeTravisWorld implements World {
 
   structureAt(x: number, z: number): string | null {
     return (
-      this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z) ??
+      this.terrain.structureAt(x, z) ?? this.docks.nameAt(x, z) ?? this.privateDocks?.layout.nameAt(x, z) ??
       (this.buildings?.group.visible ? this.buildings.nameAt(x, z) : null) ?? this.boats?.nameAt(x, z) ?? null
     );
+  }
+
+  /** Whether a marina's dock or a private one is at x/z (landing lanes keep clear of them). */
+  dockAt(x: number, z: number): boolean {
+    return this.docks.deckAt(x, z) > -Infinity || (this.privateDocks?.layout.at(x, z) ?? null) !== null;
   }
 
   /** The bridge a point in the air is inside (deck, barriers, piers), or null: decks can be flown under. */
@@ -239,6 +257,7 @@ export class LakeTravisWorld implements World {
     this.photos?.setSharp(level.sharp);
     this.trees?.setLevel(level.trees);
     this.buildings?.setRange(level.buildingRadius);
+    this.privateDocks?.setRange(level.buildingRadius);
   }
 
   /** Show or hide the trees (they stop updating while hidden). */
@@ -268,6 +287,7 @@ export class LakeTravisWorld implements World {
     this.sky.update(camera.position);
     this.water.update(dt, this.weather, this);
     this.docks.update(dt, this.weather, camera.position);
+    this.privateDocks?.update(camera.position);
     this.coreChunks.update(camera);
     this.ringChunks.update(camera);
   }

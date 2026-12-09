@@ -3,9 +3,10 @@ import { LANDMARKS } from '../core/landmarks';
 import { START } from '../aircraft/floatUltralight';
 import { landingClear } from '../activities/landingDirection';
 import { bakedTerrain } from './bakedTerrain.testutil';
+import { bakedDockLayout } from './bakedDocks.testutil';
 import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
-import { Boats, laneOffset } from './boats';
+import { Boats, RAFT_DOCK_CLEAR, laneOffset } from './boats';
 import { AIRCRAFT_ROOM, BoatKind, RAFT_CLEAR, inLane, type Boat } from './boatPilot';
 import { DRAFT } from './lakeChart';
 
@@ -18,18 +19,22 @@ describe('boats on the lakes', async () => {
   const travis = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!.level;
   const austin = terrain.meta.lakes.find((l) => l.name === 'Lake Austin')!.level;
   const docks = new Docks(MARINA_DOCKS, travis, terrain);
-  // The world's surface with the docks on it, as LakeTravisWorld composes it.
+  const privateDocks = await bakedDockLayout(terrain);
+  const deckAt = (x: number, z: number) => Math.max(docks.deckAt(x, z), privateDocks.deckAt(x, z));
+  // The world's surface with the docks on it (the marinas' and the private ones), as LakeTravisWorld composes it.
   const surface = {
-    heightAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), docks.deckAt(x, z)),
+    heightAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), deckAt(x, z)),
     waterLevelAt: (x: number, z: number) => {
       const w = terrain.waterLevelAt(x, z);
-      return w !== null && docks.deckAt(x, z) > w ? null : w;
+      return w !== null && deckAt(x, z) > w ? null : w;
     },
+    dockAt: (x: number, z: number) => deckAt(x, z) > -Infinity,
   };
+  const dockCircles = privateDocks.circles();
   const { core } = terrain;
   const rect = { minX: core.minX, minZ: core.minZ, maxX: core.maxX, maxZ: core.maxZ };
   const make = (windFromDeg = 170, windSpeedKt = 8) =>
-    new Boats(surface, rect, { lakes: terrain.meta.lakes, start: START, windFromDeg, windSpeedKt });
+    new Boats(surface, rect, { lakes: terrain.meta.lakes, start: START, windFromDeg, windSpeedKt, docks: dockCircles });
   const moving = (bs: Boats) => bs.fleet.boats.filter((b) => b.mode !== 'raft');
 
   /** Every moving boat afloat with its draft under it, on its own lake, off the docks. */
@@ -39,7 +44,7 @@ describe('boats on the lakes', async () => {
       expect(level, `boat ${b.kind} at ${Math.round(b.x)}, ${Math.round(b.z)}`).not.toBeNull();
       expect(level).toBeCloseTo(lakeOf.get(b)!, 1);
       expect(terrain.heightAt(b.x, b.z)).toBeLessThan(level! - DRAFT);
-      expect(docks.deckAt(b.x, b.z)).toBe(-Infinity);
+      expect(deckAt(b.x, b.z), `boat ${b.kind} at ${Math.round(b.x)}, ${Math.round(b.z)}`).toBe(-Infinity);
     }
   };
 
@@ -99,9 +104,12 @@ describe('boats on the lakes', async () => {
     // Five marinas, 330 simulated seconds each: ~2 s here, several times that on GitHub's runners.
   }, 30_000);
 
-  it('ties the rafts up in deep water, well clear of the start and every landing mark', () => {
+  it('ties the rafts up in deep water, well clear of the start, every landing mark and the docks', () => {
     const bs = make();
     for (const r of bs.fleet.rafts) {
+      for (const d of dockCircles) {
+        for (const b of r.boats) expect(Math.hypot(b.x - d.x, b.z - d.z), r.name).toBeGreaterThan(RAFT_DOCK_CLEAR);
+      }
       for (const p of [START, ...LANDMARKS.flatMap((l) => (l.landingAt ? [l.landingAt] : []))]) {
         expect(Math.hypot(r.x - p.x, r.z - p.z), r.name).toBeGreaterThan(RAFT_CLEAR);
       }

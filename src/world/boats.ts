@@ -86,7 +86,12 @@ export interface BoatsOptions {
   /** Wind now: rafts lie bows into it, and fewer boats are out in a strong one. */
   windFromDeg: number;
   windSpeedKt: number;
+  /** Private docks (privateDocks.ts): boats steer round them and rafts keep RAFT_DOCK_CLEAR off them. */
+  docks?: readonly { x: number; z: number; radius: number }[];
 }
+
+/** Rafts tie up at least this far from any private dock, m. */
+export const RAFT_DOCK_CLEAR = 50;
 
 const _m = new Matrix4();
 const _q = new Quaternion();
@@ -116,7 +121,8 @@ export class Boats {
 
   constructor(surface: Surface, rect: ChartRect, options: BoatsOptions) {
     this.group.name = 'boats';
-    const chart = (this.chart = new LakeChart(surface, rect));
+    const docks = options.docks ?? [];
+    const chart = (this.chart = new LakeChart(surface, rect, 25, docks));
     const travis = options.lakes.find((l) => l.name === 'Lake Travis')?.level ?? 0;
     const isTravis = (x: number, z: number) => Math.abs((chart.levelAt(x, z) ?? -1e9) - travis) < 0.5;
     const pools = {
@@ -151,7 +157,8 @@ export class Boats {
     this.windFrom = (options.windFromDeg * Math.PI) / 180;
     for (const r of RAFTS) {
       const p = geoToWorld(r.lat, r.lon);
-      fleet.moor(r.name, p.x, p.z, r.boats, this.windFrom, (x, z, radius) => raftSpotClear(x, z, radius, options.start), seed++);
+      fleet.moor(r.name, p.x, p.z, r.boats, this.windFrom, (x, z, radius) =>
+        raftSpotClear(x, z, radius, options.start) && docks.every((d) => Math.hypot(x - d.x, z - d.z) >= RAFT_DOCK_CLEAR + radius + d.radius), seed++);
     }
     this.setWind(options.windFromDeg, options.windSpeedKt);
 

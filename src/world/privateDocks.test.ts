@@ -73,13 +73,16 @@ describe('private docks', async () => {
     // Centres on our water (a few sit just over the photo's shore line where ours is a little off).
     expect(wet / baked.length).toBeGreaterThan(0.95);
     // The traced marinas (marinaDocks.ts, otherMarinas.ts) aren't found again: every dock is 25 m off their rows.
+    // (Counted, then one expect: ~600,000 expects took over 5 s on the CI runners.)
+    const close: string[] = [];
     for (const r of [...MARINA_DOCKS, ...OTHER_MARINAS].flatMap((m) => m.rows)) {
       const [ax, az] = r.from, ux = r.to[0] - ax, uz = r.to[1] - az, len2 = ux * ux + uz * uz;
       for (const d of baked) {
         const t = len2 ? Math.max(0, Math.min(1, ((d.x - ax) * ux + (d.z - az) * uz) / len2)) : 0;
-        expect(Math.hypot(d.x - ax - ux * t, d.z - az - uz * t), `${d.x}, ${d.z}`).toBeGreaterThan(r.width / 2 + 25);
+        if (Math.hypot(d.x - ax - ux * t, d.z - az - uz * t) <= r.width / 2 + 25) close.push(`${d.x}, ${d.z}`);
       }
     }
+    expect(close).toEqual([]);
   });
 
   it('draws them instanced, per tile, within a triangle budget, only near the camera', () => {

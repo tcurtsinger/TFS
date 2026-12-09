@@ -33,6 +33,13 @@ export const STRATMAP_LAKES = {
  */
 export const STRATMAP_CANOPY = { lum: 85, dark: 85, green: 20 };
 
+/**
+ * The finest pixels (m) to ask for and still get the 15 cm photos: the service draws them only for
+ * pixels up to 0.3048 Web Mercator units (their rasters' maxps), ~0.26 m on the ground here. Coarser
+ * requests come from its overviews: about 1.2 m of detail at 0.33 m, blurred.
+ */
+export const STRATMAP_FULL_M = 0.26;
+
 /** The photo over a world rect with pixels at most `m` meters across, as a sampler (imageserver.mjs). */
 export function stratmapSampler(rect, m) {
   return exportSampler(STRATMAP, rect, m);

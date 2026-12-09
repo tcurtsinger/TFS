@@ -100,9 +100,9 @@ describe('the sharp photo pack', () => {
     expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.tag).toBe(`imagery-${manifest.sha256.slice(0, 10)}`);
     expect(manifest.url).toMatch(new RegExp(`^https://github\\.com/[^/]+/[^/]+/releases/download/${manifest.tag}/${manifest.asset}$`));
-    // Well inside GitHub Pages' 1 GB site (128 MB with the full lake's wider shore band): a check
-    // against a bake that runs away, not a budget.
-    expect(manifest.bytes).toBeLessThan(150e6);
+    // Well inside GitHub Pages' 1 GB site (186 MB with the 33 cm state photos): a check against a
+    // bake that runs away, not a budget.
+    expect(manifest.bytes).toBeLessThan(250e6);
   });
 });
 

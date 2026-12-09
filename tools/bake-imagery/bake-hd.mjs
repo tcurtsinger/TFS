@@ -37,16 +37,17 @@ import { sharpTiles } from './sharp.mjs';
 
 /**
  * The photo sets: where they come from, their own lakes, their canopy, and the sharp squares'
- * size (m) and pixels across.
+ * size (m), pixels across, and how many times finer they are fetched (then box-filtered down).
  */
 const SOURCES = {
   stratmap: {
     sampler: stratmapSampler, source: STRATMAP_SOURCE, credit: STRATMAP_CREDIT, license: 'CC0', lakes: STRATMAP_LAKES,
-    canopy: STRATMAP_CANOPY, sharp: { size: 256, px: 768 },
+    // At 1/6 m: the service only draws its 15 cm photos for pixels up to ~0.26 m (STRATMAP_FULL_M).
+    canopy: STRATMAP_CANOPY, sharp: { size: 256, px: 768, fetch: 2 },
   },
   naip: {
     sampler: naipSampler, source: NAIP_SOURCE, credit: NAIP_CREDIT, license: 'public domain', lakes: { 'Lake Travis': NAIP_LAKE },
-    canopy: NAIP_CANOPY, sharp: { size: 512, px: 1024 },
+    canopy: NAIP_CANOPY, sharp: { size: 512, px: 1024, fetch: 1 },
   },
 };
 
@@ -116,8 +117,9 @@ async function main() {
   await pool(sharp.tiles, PARALLEL, async (t) => {
     const i = t % sharp.nx, j = (t - i) / sharp.nx;
     const rect = tileRect(core, i, j, SHARP.size);
-    const m = SHARP.size / SHARP.px;
-    const { img } = render(rect, m, SHARP.px, SHARP.px, await src.sampler(rect, m), grids.core, lakes);
+    const f = SHARP.fetch, px = SHARP.px * f, m = SHARP.size / px;
+    const { img: fine } = render(rect, m, px, px, await src.sampler(rect, m), grids.core, lakes);
+    const img = f > 1 ? shrink(fine, px, px, f) : fine;
     bytes += writeJpeg(path.join(OUT, `sharp/${i}_${j}.jpg`), img, SHARP.px, SHARP.px, SHARP.quality);
     tock(++done, sharp.tiles.length);
   });

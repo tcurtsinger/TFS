@@ -6,7 +6,7 @@
  * gets crowns packed through it; lawns, roads, roofs and water get none.
  */
 import type { World } from '../core/contracts';
-import { CEDAR, LIVE_OAK, TREE_STRIDE, USGS_CANOPY, isCanopy, type CanopyLimits, type TreeSet } from './trees';
+import { CEDAR, LIVE_OAK, TREE_STRIDE, USGS_CANOPY, cliffKeep, isCanopy, slopeAt, type CanopyLimits, type TreeSet } from './trees';
 
 /** Crowns are found on a grid of this many metres (the photo is averaged to it). */
 const CELL = 1;
@@ -170,6 +170,8 @@ export function* crownSteps(
     const h1 = hash(seed, k, 1, 12), h2 = hash(seed, k, 2, 12), h3 = hash(seed, k, 3, 12);
     const x = x0 + cx[k] + (h1 - 0.5) * 0.6 * cell, z = z0 + cz[k] + (h2 - 0.5) * 0.6 * cell;
     if (world.waterLevelAt(x, z) !== null || world.structureAt?.(x, z)) continue;
+    // Fewer on cliff faces (the shadowed face of a bluff can read as canopy, too).
+    if (hash(seed, k, 6, 12) > cliffKeep(slopeAt(world, x, z))) continue;
     const r = cr[k];
     // Broad crowns are mostly live oaks; small ones mostly cedars (about 6 in 10 overall).
     const oak = h3 < (r > 3.5 ? 0.65 : 0.25);

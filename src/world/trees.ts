@@ -147,6 +147,28 @@ export interface TileInput {
  * Place the trees of one photo tile. Skips water, built structures, pixels off the photo (alpha 0)
  * and anything not canopy.
  */
+/** Trees on a cliff face: all kept up to CLIFF_FROM degrees of slope, fewer above, CLIFF_KEEP of them from CLIFF_FULL. */
+export const CLIFF_FROM = 40;
+export const CLIFF_FULL = 55;
+export const CLIFF_KEEP = 0.15;
+/** Ground heights this far either side give the slope under a tree, m. */
+const CLIFF_STEP = 3;
+
+/** The ground's slope at (x, z), degrees. */
+export function slopeAt(world: Pick<World, 'heightAt'>, x: number, z: number): number {
+  const gx = (world.heightAt(x + CLIFF_STEP, z) - world.heightAt(x - CLIFF_STEP, z)) / (2 * CLIFF_STEP);
+  const gz = (world.heightAt(x, z + CLIFF_STEP) - world.heightAt(x, z - CLIFF_STEP)) / (2 * CLIFF_STEP);
+  return (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
+}
+
+/**
+ * The share of trees kept on ground this steep: on a cliff (where the ground shows limestone,
+ * terrainMaterial.ts) cedars cling to ledges here and there, not a wall of crowns up the face.
+ */
+export function cliffKeep(slope: number): number {
+  return 1 - (1 - CLIFF_KEEP) * Math.min(1, Math.max(0, (slope - CLIFF_FROM) / (CLIFF_FULL - CLIFF_FROM)));
+}
+
 export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'waterLevelAt' | 'structureAt'>): TreeSet {
   const { pixels, px, x0, z0, size, seed } = tile;
   const spacing = tile.spacing ?? TREE_SPACING;
@@ -196,6 +218,7 @@ export function placeTrees(tile: TileInput, world: Pick<World, 'heightAt' | 'wat
       const share = seen ? canopy / seen : 0;
       if (h3 > (coarse ? share : smoothstep(0.3, 0.75, share))) continue;
       if (world.waterLevelAt(x, z) !== null || world.structureAt?.(x, z)) continue;
+      if (hash(seed, ci, cj, 8) > cliffKeep(slopeAt(world, x, z))) continue;
       // Live oak: broad and rounded; cedar: narrower and taller for its width. About 6 in 10 are
       // cedar. Crowns are bigger where the woods are thick, so the canopy closes up there.
       const oak = h4 < 0.4;

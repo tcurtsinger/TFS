@@ -14,8 +14,16 @@
  * Along the lakes (with a shore map, shoreShader.ts) the ground is wet: darker in a ragged band up to
  * WET_BAND m from the waterline, and darker still under the water, fading out where a pixel is wider
  * than the band would show.
+ *
+ * On steep banks (the shore map's slope, from the 8 m lidar grid: the same at every level of detail)
+ * the photos give way to layered limestone. Taken from straight above, a photo spreads each pixel down
+ * a face by 1 / cos of its slope, so cliffs smear into streaks; from ROCK_FROM to ROCK_FULL degrees the
+ * rock takes over: beds a metre or so thick, wandering along the face, each its own tone, with a
+ * shadowed ledge at its foot, joints across them and runoff streaks down the face, all fading to their
+ * mean where a pixel covers more than they would show. It takes more of our sun's relief than the photo
+ * (ROCK_RELIEF), so a face turned from the sun is in shade, as the photos' bluffs are.
  */
-import { MeshLambertMaterial } from 'three';
+import { Color, MeshLambertMaterial } from 'three';
 import type { GroundPhotos } from './photos';
 import { GROUND_PHOTO_GLSL, photoLightGlsl, photoUniforms } from './photoShader';
 import { SHORE_GLSL, type ShoreUniforms } from './shoreShader';
@@ -23,6 +31,13 @@ import { ROAD_GLSL, type RoadUniforms } from './roadShader';
 
 /** The wet band's width on the bank, m from the waterline. */
 const WET_BAND = 1.6;
+/** The limestone on steep banks: from this slope, all rock by this one, degrees. */
+const ROCK_FROM = 37;
+const ROCK_FULL = 52;
+/** Its colour: the photos' pale dry bank (tools/bake-imagery/bed.mjs BANK_DRY), sRGB. */
+const ROCK_SRGB = [150, 148, 134] as const;
+/** How much of our sun's relief the rock takes (the photo: PHOTO_RELIEF, photoShader.ts). */
+const ROCK_RELIEF = 0.85;
 
 export interface TerrainMaterial {
   material: MeshLambertMaterial;
@@ -36,6 +51,8 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.name = 'terrain';
   const uniforms = photoUniforms(photos);
+  const rock = new Color().setRGB(ROCK_SRGB[0] / 255, ROCK_SRGB[1] / 255, ROCK_SRGB[2] / 255, 'srgb');
+  const f = (x: number) => x.toFixed(4);
 
   material.onBeforeCompile = (shader) => {
     if (photos) Object.assign(shader.uniforms, uniforms);
@@ -69,16 +86,66 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
         ${ROAD_GLSL}
         #ifdef SHORE_MAP
         ${SHORE_GLSL}
-        #endif`,
+        #endif
+        // A limestone face's shading along a horizontal axis a (m) at height y: joints across the beds
+        // and runoff streaks down the face. sharp: 1 where a pixel shows them, 0 where it doesn't.
+        float rockFace(float a, float y, float bed, float sharp, float pixel) {
+          float joint = 1.0 - 0.45 * smoothstep(0.86, 0.95, terrainNoise(vec2(a / 1.9, bed * 3.1))) * sharp;
+          float streak = 1.0 - 0.34 * smoothstep(0.45, 0.85, terrainNoise(vec2(a / 2.6, y / 22.0)))
+            * (1.0 - smoothstep(3.0, 8.0, pixel));
+          // Pitted, rough stone (a few decimetres to a metre and a half).
+          float rough = terrainNoise(vec2(a / 0.45, y / 0.4)) * 0.45 + terrainNoise(vec2(a / 1.4, y / 1.1)) * 0.55;
+          float pits = mix(1.0, mix(0.78, 1.12, rough), sharp);
+          return joint * streak * pits;
+        }
+        // Limestone at p on a face whose (world) normal is n; pixel: ground covered by one pixel, m.
+        // Joints and streaks run along the face: worked out along x and along z, blended by which way
+        // the face looks (an axis turned with the face would swirl, this far from the origin).
+        vec3 limestone(vec3 p, vec3 n, float pixel) {
+          float sharp = 1.0 - smoothstep(0.35, 1.4, pixel);
+          // Beds from about half a metre to two and a half thick, dipping and wandering a little over
+          // tens of metres.
+          float y = p.y + (terrainNoise(p.xz / 61.0) - 0.5) * 3.0;
+          float t = y / 1.5 + 1.1 * terrainNoise(vec2(y / 4.3, 5.0));
+          float bed = floor(t), f = fract(t);
+          float tone = terrainHash(vec2(bed, 17.0));
+          // Harder beds stand out in ledges, the overhang's shadow at their foot (broken along the face)
+          // and their weathered tops lighter; softer ones recess, plainer and darker.
+          float hard = step(0.45, tone);
+          float lip = 0.1 + 0.14 * tone;
+          float under = hard * (1.0 - smoothstep(0.0, lip, f)) * (0.3 + 0.5 * terrainNoise(p.xz / 6.0 + bed * 7.3));
+          float top = hard * smoothstep(0.82, 0.97, f) * 0.1;
+          float beds = mix(0.95, (1.0 - under + top) * mix(0.78, 1.06, tone), sharp);
+          vec2 w = n.xz * n.xz;
+          w /= max(w.x + w.y, 1e-4);
+          float face = rockFace(p.z, p.y, bed, sharp, pixel) * w.x + rockFace(p.x, p.y, bed, sharp, pixel) * w.y;
+          // Weathered grey and soil-stained patches over metres, cream and tan over tens of metres.
+          float patch_ = terrainNoise(p.xz / 7.0 + p.y / 9.0);
+          float hue = terrainNoise(p.xz / 47.0 + 11.0);
+          vec3 base = vec3(${f(rock.r)}, ${f(rock.g)}, ${f(rock.b)}) * mix(vec3(0.95, 0.98, 1.03), vec3(1.06, 0.99, 0.86), hue);
+          base *= mix(1.0, mix(0.62, 1.1, patch_), 0.5 + 0.5 * sharp);
+          return base * beds * face;
+        }`,
       )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         float detailStrength = 1.0;
+        float groundRock = 0.0;
         #ifdef GROUND_PHOTOS
+        // Ground covered by one pixel, m (outside the branches below: derivatives need every pixel).
+        float rockPixel = length(fwidth(vTerrainPos));
         if (usePhotos > 0.5) {
           diffuseColor.rgb = groundPhoto(vTerrainPos.xz);
           detailStrength = 0.5; // the photo has its own texture down to 4 m
+          #ifdef SHORE_MAP
+          // Steep banks: limestone where the photo would smear down the face.
+          groundRock = smoothstep(${f(ROCK_FROM)}, ${f(ROCK_FULL)}, groundSlope(vTerrainPos.xz));
+          if (groundRock > 0.0) {
+            vec3 rockN = inverseTransformDirection(normalize(vNormal), viewMatrix);
+            diffuseColor.rgb = mix(diffuseColor.rgb, limestone(vTerrainPos, rockN, rockPixel), groundRock);
+          }
+          #endif
         }
         #endif
         {
@@ -115,7 +182,7 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
       );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
-      `${photoLightGlsl('true')}
+      `${photoLightGlsl('true', `mix(photoRelief, ${f(ROCK_RELIEF)}, groundRock)`)}
       #include <opaque_fragment>`,
     );
     if (photos) shader.defines = { ...shader.defines, GROUND_PHOTOS: '' };
@@ -124,7 +191,7 @@ export function terrainMaterial(photos: GroundPhotos | null, shore?: ShoreUnifor
   };
   // Same program for every terrain chunk; tell three.js the shader differs from plain Lambert.
   material.customProgramCacheKey = () =>
-    `${photos ? 'terrain-photos-v2' : 'terrain-detail-v1'}${shore ? '-shore-v1' : ''}${roads ? '-roads-v1' : ''}`;
+    `${photos ? 'terrain-photos-v3' : 'terrain-detail-v1'}${shore ? '-shore-v2' : ''}${roads ? '-roads-v1' : ''}`;
   return {
     material,
     setPhotos(on: boolean) {

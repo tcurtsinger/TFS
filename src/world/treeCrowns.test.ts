@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CROWN_MAX, crownSteps, findCrowns, type CrownInput } from './treeCrowns';
-import { TREE_STRIDE } from './trees';
+import { CLIFF_KEEP, TREE_STRIDE } from './trees';
 
 /** Canopy limits and colours of the NAIP photos (as in trees.test.ts). */
 const NAIP = { lum: 105, dark: 80 };
@@ -51,6 +51,16 @@ describe('trees on the real crowns', () => {
       expect(t!.width).toBeGreaterThan(2 * r * 0.75);
       expect(t!.width).toBeLessThan(2 * r * 1.3);
     }
+  });
+
+  it('stands fewer trees on a cliff face than on level ground', () => {
+    const wood = square((x, z) => (x > 100 && x < 260 && z > 100 && z < 260 ? WOODS : LAWN));
+    const level = findCrowns(wood, land).count;
+    // The same wood on a 60° face rising east.
+    const cliff = findCrowns(wood, { ...land, heightAt: (x: number) => 250 + x * Math.sqrt(3) }).count;
+    expect(level).toBeGreaterThan(60);
+    expect(cliff / level).toBeGreaterThan(CLIFF_KEEP * 0.5);
+    expect(cliff / level).toBeLessThan(CLIFF_KEEP * 1.7);
   });
 
   it('packs a wood with crowns, none crowding another, and none past its edge', () => {

@@ -3,8 +3,8 @@ import { Matrix4, Vector3, type InstancedMesh, type MeshLambertMaterial } from '
 import { GRAPHICS } from '../core/graphics';
 import type { GroundPhotos } from './photos';
 import {
-  CEDAR, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, canopyCover, crownGeometry, farShare, instanceTint, isCanopy, placeTrees,
-  type TileInput,
+  CEDAR, CLIFF_FROM, CLIFF_FULL, CLIFF_KEEP, LIVE_OAK, TREE_SPACING, TREE_STRIDE, Trees, canopyCover, cliffKeep, crownGeometry,
+  farShare, instanceTint, isCanopy, placeTrees, slopeAt, type TileInput,
 } from './trees';
 
 const _m = new Matrix4();
@@ -59,6 +59,31 @@ describe('tree canopy in the photo', () => {
     // The 2 m and 1 m photos agree; 4 m pixels catch a clearing's edges a little differently.
     expect(Math.abs(at1 - at2)).toBeLessThan(at2 * 0.05);
     expect(Math.abs(at2 - at4)).toBeLessThan(at4 * 0.15);
+  });
+});
+
+describe('trees on cliff faces', () => {
+  /** Ground rising east at `deg` degrees. */
+  const face = (deg: number) => ({ ...land, heightAt: (x: number) => 250 + x * Math.tan((deg * Math.PI) / 180) });
+
+  it('measures the slope under a tree', () => {
+    for (const deg of [0, 30, 45, 60]) expect(slopeAt(face(deg), 1100, -1900)).toBeCloseTo(deg, 6);
+  });
+
+  it('keeps every tree up to CLIFF_FROM, fewer above, CLIFF_KEEP of them from CLIFF_FULL', () => {
+    expect(cliffKeep(0)).toBe(1);
+    expect(cliffKeep(CLIFF_FROM)).toBe(1);
+    expect(cliffKeep((CLIFF_FROM + CLIFF_FULL) / 2)).toBeCloseTo((1 + CLIFF_KEEP) / 2, 6);
+    expect(cliffKeep(CLIFF_FULL)).toBeCloseTo(CLIFF_KEEP, 6);
+    expect(cliffKeep(80)).toBeCloseTo(CLIFF_KEEP, 6);
+  });
+
+  it('thins the woods on a cliff, not on a slope', () => {
+    const flat = placeTrees(tile(() => WOODS), face(0)).count;
+    expect(placeTrees(tile(() => WOODS), face(35)).count).toBe(flat);
+    const cliff = placeTrees(tile(() => WOODS), face(60)).count;
+    expect(cliff / flat).toBeGreaterThan(CLIFF_KEEP * 0.6);
+    expect(cliff / flat).toBeLessThan(CLIFF_KEEP * 1.6);
   });
 });
 

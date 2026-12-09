@@ -102,9 +102,10 @@ export const GROUND_PHOTO_GLSL = /* glsl */ `
 
 /**
  * Lambert fragment code to put before #include <opaque_fragment>: where `condition` (GLSL) holds,
- * the light is the photo color (diffuseColor) as it is, times a little of our sun's relief.
+ * the light is the photo color (diffuseColor) as it is, times a little of our sun's relief (`relief`,
+ * GLSL: how much, 0..1; PHOTO_RELIEF unless given).
  */
-export function photoLightGlsl(condition: string): string {
+export function photoLightGlsl(condition: string, relief = 'photoRelief'): string {
   return /* glsl */ `
     #ifdef GROUND_PHOTOS
     if (usePhotos > 0.5 && (${condition})) {
@@ -114,7 +115,7 @@ export function photoLightGlsl(condition: string): string {
         vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
         relief = (max(dot(normal, toSun), 0.0) + photoAmbient) / (max(dot(up, toSun), 0.0) + photoAmbient);
       #endif
-      outgoingLight = diffuseColor.rgb * mix(1.0, relief, photoRelief);
+      outgoingLight = diffuseColor.rgb * mix(1.0, relief, ${relief});
     }
     #endif`;
 }

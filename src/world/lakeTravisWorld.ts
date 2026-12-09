@@ -15,7 +15,7 @@ import { Water } from './water';
 import type { GustField } from '../weather/lakeWeather';
 import { Sky } from './sky';
 import { terrainMaterial, type TerrainMaterial } from './terrainMaterial';
-import { buildShoreMap } from './shoreMap';
+import { buildShoreMap, buildSlopeMap } from './shoreMap';
 import { shoreUniforms } from './shoreShader';
 import { GroundPhotos } from './photos';
 import { Trees } from './trees';
@@ -153,7 +153,8 @@ export class LakeTravisWorld implements World {
     this.sky = new Sky(scene, renderer);
 
     // How far each point of the detailed area is from the waterline: the wet band and the lapping.
-    const shore = shoreUniforms(buildShoreMap(core, meta.lakes));
+    // And its slope (the steep banks' limestone): one texture, two bytes per 8 m vertex.
+    const shore = shoreUniforms(buildShoreMap(core, meta.lakes), buildSlopeMap(core));
     // Bridges: decks where the roads cross water or a valley (culverts are painted as plain road),
     // with the ground under them shaded.
     const layout = roadData ? layoutBridges(roadData, terrain) : null;

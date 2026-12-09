@@ -130,3 +130,28 @@ function segmentDistance(x: number, z: number, px: number, pz: number, qx: numbe
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - px) * ux + (z - pz) * uz) / len2)) : 0;
   return Math.hypot(x - (px + ux * t), z - (pz + uz * t));
 }
+
+/** Degrees per step of the stored slope (0 to 90° in a byte). */
+export const SLOPE_STEP = 90 / 255;
+
+/**
+ * The ground's slope at each vertex of a terrain grid, in degrees (one byte, SLOPE_STEP each), from
+ * the heights either side (one cell at the grid's edges): the steep banks where the photos, taken from
+ * straight above, smear down the face (terrainMaterial.ts). Read from the grid, not the mesh, so it is
+ * the same at every level of detail the mesh is drawn at.
+ */
+export function buildSlopeMap(grid: TerrainGrid): Uint8Array {
+  const { nx, nz, cell, heights } = grid;
+  const out = new Uint8Array(nx * nz);
+  for (let j = 0; j < nz; j++) {
+    const j0 = Math.max(0, j - 1), j1 = Math.min(nz - 1, j + 1);
+    for (let i = 0; i < nx; i++) {
+      const i0 = Math.max(0, i - 1), i1 = Math.min(nx - 1, i + 1);
+      const gx = (heights[j * nx + i1] - heights[j * nx + i0]) / ((i1 - i0) * cell);
+      const gz = (heights[j1 * nx + i] - heights[j0 * nx + i]) / ((j1 - j0) * cell);
+      const deg = (Math.atan(Math.hypot(gx, gz)) * 180) / Math.PI;
+      out[j * nx + i] = Math.min(255, Math.round(deg / SLOPE_STEP));
+    }
+  }
+  return out;
+}

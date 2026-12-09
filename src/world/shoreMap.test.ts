@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SHORE_MAX, buildShoreMap, shoreDistance } from './shoreMap';
+import { SHORE_MAX, SLOPE_STEP, buildShoreMap, buildSlopeMap, shoreDistance } from './shoreMap';
 import { TerrainGrid, type LakeMeta } from './terrainData';
 
 const CELL = 8;
@@ -56,5 +56,31 @@ describe('the shore map', () => {
     expect(d[13]).toBeGreaterThan(7);
     // Column 10 is below lake 1's level, but is land: the line hugs it.
     expect(d[10]).toBeLessThan(1);
+  });
+});
+
+describe('the slope map', () => {
+  it("gives each vertex the ground's slope in degrees, from the heights either side", () => {
+    // Flat, then a 45° face (8 m up per 8 m cell), then a 60° one, then flat again.
+    const h = (i: number) => (i <= 5 ? 0 : i <= 10 ? (i - 5) * CELL : 5 * CELL + (Math.min(i, 15) - 10) * CELL * Math.sqrt(3));
+    const g = grid(20, h, () => 0);
+    const slope = buildSlopeMap(g);
+    const deg = (i: number) => slope[2 * g.nx + i] * SLOPE_STEP;
+    expect(deg(2)).toBe(0);
+    expect(deg(8)).toBeCloseTo(45, 0);
+    expect(deg(13)).toBeCloseTo(60, 0);
+    expect(deg(18)).toBe(0);
+    // Where a face starts, the mean of the two sides.
+    expect(deg(5)).toBeCloseTo((Math.atan(0.5) * 180) / Math.PI, 0);
+    // The grid's own edges take the one side there is.
+    expect(slope[2 * g.nx + 19] * SLOPE_STEP).toBe(0);
+  });
+
+  it('is the same along a face whatever way it looks', () => {
+    // The 45° face across the grid (rising with j) instead of along it.
+    const nx = 5, nz = 12, heights = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) heights[j * nx + i] = j * CELL;
+    const slope = buildSlopeMap(new TerrainGrid(0, 0, CELL, nx, nz, heights, new Uint8Array(nx * nz)));
+    expect(slope[6 * nx + 2] * SLOPE_STEP).toBeCloseTo(45, 0);
   });
 });

@@ -216,9 +216,12 @@ export class LakeTravisWorld implements World {
     return this.docks.deckAt(x, z) > -Infinity || (this.privateDocks?.layout.at(x, z) ?? null) !== null;
   }
 
-  /** The bridge a point in the air is inside (deck, barriers, piers), or null: decks can be flown under. */
+  /**
+   * The bridge (deck, barriers, piers) or tree a point in the air is inside, or null: decks can be
+   * flown under, and the trees count while shown.
+   */
   obstacleAt(x: number, y: number, z: number): string | null {
-    return this.bridges?.obstacleAt(x, y, z) ?? null;
+    return this.bridges?.obstacleAt(x, y, z) ?? this.trees?.obstacleAt(x, y, z) ?? null;
   }
 
   /** Put boats on the lakes (built from this world's water: world/boats.ts), solid from now on. */

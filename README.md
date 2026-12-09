@@ -113,6 +113,7 @@ spot whose 4 m patches of photo are dark green canopy gets a crown tinted the ph
 from the photo tiles already loaded around the camera (no extra download), within ~2.2 km. Near
 tiles draw rounder crowns and all their trees; farther ones a share, shrinking away at the edge.
 The pause screen's **Trees** switch turns them off on slow graphics cards.
+- **Solid:** the trees on screen around the aircraft can be hit, near ones and those on the hills past the detailed area ("The right wingtip hit a tree"). Each is hit a little inside its drawn crown, with air under a live oak's crown beside its trunk (`src/world/treeStrikes.ts`). Hidden trees can't be hit.
 
 ## Buildings
 About 35,000 houses and buildings stand where OpenStreetMap has their footprints (`src/world/buildings.ts`).

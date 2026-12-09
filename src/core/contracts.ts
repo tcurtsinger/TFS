@@ -23,8 +23,8 @@ export interface World {
    */
   structureAt?(x: number, z: number): string | null;
   /**
-   * The name of a structure a point in the air is inside (e.g. "the RM 620 bridge": a deck you can
-   * fly under), or null. Optional; checked at the same points as `heightAt`.
+   * The name of what a point in the air is inside (e.g. "the RM 620 bridge": a deck you can fly
+   * under; "a tree"), or null. Optional; checked at the same points as `heightAt`.
    */
   obstacleAt?(x: number, y: number, z: number): string | null;
   /** Whether a dock (a marina's or a private one) is at x/z. Optional; landing lanes keep clear of them. */

@@ -64,11 +64,13 @@ async function cached(service, params) {
     const headers = { 'User-Agent': service.agent };
     for (let attempt = 1; ; attempt++) {
       try {
-        const res = await fetch(`${service.url}?${new URLSearchParams({ ...params, f: 'json' })}`, { headers });
+        // A request now and then hangs on the server: give up on it after two minutes and ask again.
+        const signal = AbortSignal.timeout(120_000);
+        const res = await fetch(`${service.url}?${new URLSearchParams({ ...params, f: 'json' })}`, { headers, signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const info = await res.json();
         if (!info.href || !info.extent) throw new Error(JSON.stringify(info).slice(0, 200));
-        const img = await fetch(info.href, { headers });
+        const img = await fetch(info.href, { headers, signal });
         if (!img.ok) throw new Error(`image HTTP ${img.status}`);
         const buf = Buffer.from(await img.arrayBuffer());
         const decoded = decode(buf); // validate before caching
@@ -78,8 +80,8 @@ async function cached(service, params) {
         fs.writeFileSync(meta, JSON.stringify({ params, extent: info.extent }));
         return { image: decoded, extent: info.extent };
       } catch (err) {
-        // The services have bad minutes (HTTP 502): wait them out, up to ~5 minutes in all.
-        if (attempt >= 8) throw new Error(`${service.name} ${params.bbox}: ${err.message}`);
+        // The services have bad minutes (HTTP 502, hung requests): wait them out, ~10 minutes in all.
+        if (attempt >= 12) throw new Error(`${service.name} ${params.bbox}: ${err.message}${err.cause ? ` (${err.cause.code ?? err.cause.message})` : ''}`);
         await new Promise((r) => setTimeout(r, Math.min(60_000, 2_000 * 2 ** attempt)));
       }
     }

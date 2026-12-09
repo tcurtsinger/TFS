@@ -15,7 +15,8 @@
     "fetch:imagery": "node tools/fetch-imagery.mjs",
     "bake:buildings": "node tools/bake-buildings/bake.mjs",
     "test": "vitest run",
-    "bake:roads": "node tools/bake-roads/bake.mjs"
+    "bake:roads": "node tools/bake-roads/bake.mjs",
+    "bake:docks": "node tools/bake-docks/bake.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

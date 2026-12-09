@@ -1,6 +1,6 @@
 /**
  * A chart of the lakes for the boats (world/boats.ts): which spots a boat can run over (on a lake,
- * the bed at least DRAFT under the surface, no dock), how far each is from the nearest spot it
+ * the bed at least DRAFT under the surface, no dock, private ones included), how far each is from the nearest spot it
  * can't, and the level of its lake. Built from the world when the game loads, on a CELL grid over
  * the detailed area, so it follows whatever the water is: a higher lake moves the shores with it.
  * Pure (no three.js), so it can be tested.
@@ -32,7 +32,11 @@ export class LakeChart {
   /** Per cell: the lake's level (NaN off the lakes). */
   readonly level: Float32Array;
 
-  constructor(surface: Surface, rect: ChartRect, cell = 25) {
+  /**
+   * `blocked`: things on the water a boat must not run into (private docks, as circles); the cells
+   * they reach into aren't open water.
+   */
+  constructor(surface: Surface, rect: ChartRect, cell = 25, blocked: readonly { x: number; z: number; radius: number }[] = []) {
     this.minX = rect.minX;
     this.minZ = rect.minZ;
     this.cell = cell;
@@ -62,6 +66,18 @@ export class LakeChart {
         const open = Math.abs(deep(x, z) - level) < 0.5 && Math.abs(corner[k] - level) < 0.5 && Math.abs(corner[k + 1] - level) < 0.5
           && Math.abs(corner[k + cx] - level) < 0.5 && Math.abs(corner[k + cx + 1] - level) < 0.5;
         if (open) this.clear[j * this.nx + i] = Infinity;
+      }
+    }
+    for (const b of blocked) {
+      const i0 = Math.max(0, Math.floor((b.x - b.radius - this.minX) / cell)), i1 = Math.min(this.nx - 1, Math.floor((b.x + b.radius - this.minX) / cell));
+      const j0 = Math.max(0, Math.floor((b.z - b.radius - this.minZ) / cell)), j1 = Math.min(this.nz - 1, Math.floor((b.z + b.radius - this.minZ) / cell));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          // The circle reaches into the cell.
+          const x0 = this.minX + i * cell, z0 = this.minZ + j * cell;
+          const dx = Math.max(x0 - b.x, 0, b.x - x0 - cell), dz = Math.max(z0 - b.z, 0, b.z - z0 - cell);
+          if (dx * dx + dz * dz <= b.radius * b.radius) this.clear[j * this.nx + i] = 0;
+        }
       }
     }
     // Edge of the chart: nothing to run onto.

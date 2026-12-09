@@ -150,7 +150,7 @@ About 1,700 km of roads from OpenStreetMap are painted onto the ground of the de
 - **Switch:** the pause screen's **Roads** switch turns the paint off.
 
 ```
-npm run bake:roads   # roads from Overpass (cached in tools/.cache/osm), surfaces from the state photos (cached in tools/.cache/stratmap-roads)
+npm run bake:roads   # roads from Overpass (cached in tools/.cache/osm), surfaces from the state photos (cached in tools/.cache/stratmap-1m)
 ```
 `public/roads` (~270 KB).
 
@@ -191,10 +191,21 @@ the gangways run on up to the new shore.
   - Within 1.5 km of the camera they are those models, one instanced mesh per kind per marina. Farther off, each marina's boats are simple boxes in one mesh.
 - **Solid:** the decks are solid. The floats or a wingtip hitting one crash with its name, and every landing lane the challenges can pick keeps 30 m clear.
 
+## Boat docks
+About 2,100 private docks line the shores (`src/world/privateDocks.ts`), found on the 2019 Texas state photos by `npm run bake:docks` (`tools/bake-docks`). In January 2019 the lake stood within 0.5 m of full, so floating docks show where they sit at our level.
+- **Finding them:** over our water near the shore, anything clearly brighter than the water or of another colour is a structure. Patches the size and shape of a dock are kept. Boats, wakes, tree shadows and the photo's own bank are left out.
+  - On three held-out 1 km² samples counted by hand (`Shared/docks-check.md`), it found 92% of the docks, and 90% of what it found were docks.
+  - Bigger patches (marinas not yet traced) go to `tools/.cache/docks/marinas.json` for tracing by hand.
+- **Looks:** a boathouse is a gabled roof in the photo's colour on posts over a U-shaped deck, open to the lake. An open deck is a plain platform.
+  - One instanced mesh per part per 2 km tile, drawn within the buildings' range.
+- **Solid:** a dock stops the aircraft ("The floats hit a boat dock", "…a boathouse").
+  - Every landing lane the challenges can pick keeps 30 m off them.
+  - The boats' chart counts them as no water, and rafts tie up at least 50 m from them.
+
 ## Data
 Elevation: USGS 3DEP 1 m lidar DEM, TX Central B1 2017 (detailed area), via The National Map; AWS Open Data Terrain Tiles (Mapzen/Tilezen terrarium), derived from USGS NED/3DEP and SRTM (surroundings). Public domain.
 Lake levels on the survey dates: Texas Water Development Board, Water Data for Texas.
 Aerial photos: USDA NAIP 2022, via USGS The National Map (sharp set); USDA, USGS The National Map: Orthoimagery (committed set and Mansfield Dam's line). Public domain.
 Landmark positions (`src/core/landmarks.ts`): © OpenStreetMap contributors, ODbL, looked up via Nominatim.
 Buildings (`public/buildings`) and roads (`public/roads`): © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
-Road surfaces read from TxGIO StratMap 2019 CapArea orthoimagery (Texas Geographic Information Office), CC0.
+Road surfaces and boat docks (`public/docks`) read from TxGIO StratMap 2019 CapArea orthoimagery (Texas Geographic Information Office), CC0.

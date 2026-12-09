@@ -65,6 +65,7 @@ const activities = new Activities(scene, world, aircraft, weather);
 // Boats on the lakes: steering by the water as it is, rafts bows into the wind, fewer in a gale.
 const boats = new Boats(world, world.detailBounds, {
   lakes: world.lakes, start: START, windFromDeg: settings.windFromDeg, windSpeedKt: settings.windSpeedKt,
+  docks: world.privateDocks?.layout.circles(),
 });
 boats.setEnvironment(world.envMap);
 world.addBoats(boats);

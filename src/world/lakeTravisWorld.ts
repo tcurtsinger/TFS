@@ -34,9 +34,16 @@ import { PrivateDocks, loadDocks } from './privateDocks';
 import type { PrivateDock } from './dockData';
 import type { Boats } from './boats';
 import { GRAPHICS, type GraphicsQuality } from '../core/graphics';
+import { LakeMirror, waterInView } from './reflection';
 
 /** How far past the ring the flat apron reaches (it fills the view out to the haze). */
 const APRON_REACH = 60_000;
+/** The mirror's lake: the one under the camera, else the nearest out to the last of these rings, m. */
+const MIRROR_RINGS = [100, 250, 500, 1_000, 2_000, 4_000];
+/** Look for it again once the camera has moved this far, m. */
+const MIRROR_RECHECK = 25;
+/** Frames the mirror stays on after its lake was last seen in the picture (none in view: no mirror drawn). */
+const MIRROR_HOLD = 30;
 
 export interface WorldLoadOptions {
   /** Where public/ is served (ending in '/'): the terrain and photos are under it. */
@@ -55,6 +62,8 @@ export class LakeTravisWorld implements World {
   readonly detailBounds: Rect;
   readonly lakes: readonly LakeMeta[];
   readonly root = new Group();
+  /** The lake's mirror image of the shores, trees and aircraft (high graphics: renderMirror). */
+  readonly mirror = new LakeMirror();
   private readonly sky: Sky;
   private readonly water: Water;
   private readonly coreChunks: TerrainChunks;
@@ -76,6 +85,10 @@ export class LakeTravisWorld implements World {
   private weather: (Pick<Weather, 'windAt'> & { gustField?(out?: GustField): GustField }) | null = null;
   /** Boats on the lakes, solid (null until they're launched). */
   private boats: Boats | null = null;
+  /** The level of the lake the mirror is on, and where the camera was when it was chosen. */
+  private readonly mirrorAt: { x: number; z: number; level: number | null } = { x: Number.NaN, z: Number.NaN, level: null };
+  /** Frames left before the mirror stops, its lake out of the picture. */
+  private mirrorHold = 0;
 
   /**
    * Load the baked terrain and the aerial photos, and add the world to the scene. Without photos
@@ -121,7 +134,7 @@ export class LakeTravisWorld implements World {
   }
 
   private constructor(
-    scene: Scene,
+    private readonly scene: Scene,
     renderer: WebGLRenderer,
     private readonly terrain: Terrain,
     private readonly photos: GroundPhotos | null,
@@ -167,7 +180,12 @@ export class LakeTravisWorld implements World {
     this.coreChunks.group.name = 'terrain (detail)';
     this.ringChunks.group.name = 'terrain (surroundings)';
 
-    this.water = new Water([{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap, this.detailBounds, shore);
+    this.water = new Water(
+      [{ grid: core }, { grid: ring, hole: this.detailBounds }], meta.lakes, this.sky.envMap, this.detailBounds, shore,
+      this.mirror.uniforms,
+    );
+    this.mirror.hidden.push(...this.water.meshes);
+    this.mirror.enabled = level.mirror;
     this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
     const travis = meta.lakes.find((l) => l.name === 'Lake Travis');
     if (!travis) throw new Error('terrain: no Lake Travis');
@@ -262,6 +280,7 @@ export class LakeTravisWorld implements World {
     this.trees?.setLevel(level.trees);
     this.buildings?.setRange(level.buildingRadius);
     this.privateDocks?.setRange(level.buildingRadius);
+    this.mirror.enabled = level.mirror;
   }
 
   /** Show or hide the trees (they stop updating while hidden). */
@@ -294,6 +313,48 @@ export class LakeTravisWorld implements World {
     this.privateDocks?.update(camera.position);
     this.coreChunks.update(camera);
     this.ringChunks.update(camera);
+  }
+
+  /**
+   * Draw the lake's mirror image for this camera (on high graphics; else nothing): each frame, after
+   * update and before the frame itself. The sky dome is moved to the mirror camera for it, and the
+   * near trees and the slips' boats are drawn in their cheaper forms.
+   */
+  renderMirror(renderer: WebGLRenderer, camera: PerspectiveCamera): void {
+    const p = camera.position;
+    let level = this.mirror.enabled ? this.mirrorLevel(p.x, p.z) : null;
+    // Over the hills with no lake in sight, no mirror (and its cost).
+    if (level !== null && waterInView(camera, level, this.terrain)) this.mirrorHold = MIRROR_HOLD;
+    else if (this.mirrorHold > 0) this.mirrorHold--;
+    if (this.mirrorHold === 0) level = null;
+    this.mirror.render(renderer, this.scene, camera, level, {
+      before: (mirror) => {
+        this.sky.update(mirror.position);
+        if (this.trees?.group.visible) this.trees.mirrorDetail(true);
+        this.docks.mirrorDetail(true);
+      },
+      after: () => {
+        this.sky.update(p);
+        this.trees?.mirrorDetail(false);
+        this.docks.mirrorDetail(false);
+      },
+    });
+  }
+
+  /** The level of the lake under (x, z), else of the nearest one out to the last MIRROR_RINGS (null: none). */
+  private mirrorLevel(x: number, z: number): number | null {
+    const at = this.mirrorAt;
+    if (Math.hypot(x - at.x, z - at.z) < MIRROR_RECHECK) return at.level;
+    at.x = x;
+    at.z = z;
+    at.level = this.terrain.waterLevelAt(x, z);
+    for (const r of MIRROR_RINGS) {
+      for (let k = 0; k < 16 && at.level === null; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        at.level = this.terrain.waterLevelAt(x + r * Math.cos(a), z + r * Math.sin(a));
+      }
+    }
+    return at.level;
   }
 
   /** Terrain triangles drawn now (before frustum culling). */

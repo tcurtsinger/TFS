@@ -127,6 +127,8 @@ scene.add(wake.object);
 // Cumulus over the stronger thermals (they show where the lift is).
 const clouds = new ThermalClouds(weather);
 scene.add(clouds.object);
+// What lies on the water isn't in the lake's mirror image.
+world.mirror.hidden.push(wake.object, spray.object, shadow.object);
 if (import.meta.env.DEV) Object.assign(window, { tfsAudio: audio, tfsClouds: clouds, tfsWake: wake, tfsBoats: boats });
 
 // Start paused: the HUD shows the start screen until the player starts flying.
@@ -196,6 +198,7 @@ startLoop({
     wake.update(dt, ctx.aircraft, ctx.world, frozen, ctx.cameraRig.camera.position);
     spray.setView(renderer.getDrawingBufferSize(bufferSize).y, ctx.cameraRig.camera.fov);
     ctx.hud.update(ctx.aircraft.state, { paused, cameraMode: ctx.cameraRig.mode, fps });
+    world.renderMirror(renderer, ctx.cameraRig.camera);
     renderer.render(ctx.scene, ctx.cameraRig.camera);
     if (input.ui.savePicture) hud.pictureSaved(savePicture(renderer.domElement));
   },

@@ -269,6 +269,8 @@ export class Trees {
   private readonly crowns = [crownGeometry(0), crownGeometry(1), crownGeometry(2)] as const;
   private round: BufferGeometry;
   private readonly rough = this.crowns[0];
+  /** Near tiles drawing the cheaper crowns for the lake's mirror (mirrorDetail). */
+  private readonly swapped: Block[] = [];
   private readonly material: MeshLambertMaterial;
   private readonly range: { value: Vector2 };
   private radius = 0;
@@ -361,6 +363,25 @@ export class Trees {
       for (const b of blocks.values()) if (b.grid?.hit(x, y, z, b.mesh.count)) return 'a tree';
     }
     return null;
+  }
+
+  /**
+   * For the lake's mirror (reflection.ts): the near tiles' rounder crowns swapped for the cheaper ones
+   * drawn farther out (cheap), and back. In a rippled reflection at half size the difference doesn't
+   * show, and the rounder crowns are most of the triangles near the camera.
+   */
+  mirrorDetail(cheap: boolean): void {
+    if (cheap) {
+      if (this.round === this.rough) return;
+      for (const b of this.blocks.values()) {
+        if (b.mesh.geometry !== this.round) continue;
+        b.mesh.geometry = this.rough;
+        this.swapped.push(b);
+      }
+    } else {
+      for (const b of this.swapped) b.mesh.geometry = this.round;
+      this.swapped.length = 0;
+    }
   }
 
   update(camera: Vector3): void {

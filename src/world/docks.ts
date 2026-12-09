@@ -273,6 +273,19 @@ export class Docks {
   }
 
   /**
+   * For the lake's mirror (reflection.ts): the slips' boats as their far-off boxes (cheap), and back.
+   * Near a big marina the models are hundreds of thousands of triangles; in a rippled reflection at
+   * half size the boxes do.
+   */
+  mirrorDetail(cheap: boolean): void {
+    for (const f of this.fleets) {
+      if (!f.near) continue;
+      f.far.visible = cheap;
+      for (const m of f.models) m.visible = !cheap;
+    }
+  }
+
+  /**
    * Swing the windsocks with the wind at their tops (no weather: hang them still), and draw each
    * marina's boats as models when the camera is within NEAR of it. Call once per frame.
    */

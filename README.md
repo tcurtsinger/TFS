@@ -183,20 +183,24 @@ About 56 boats are on the lakes (`src/world/boats.ts`).
 - **Behaviour code:** `src/world/boatPilot.ts`. **Models:** `src/world/boatModels.ts`.
 
 ## Marinas
-Each marina's docks are traced from the aerial photos (`src/world/marinaDocks.ts`, built in
-`src/world/docks.ts`): covered and open slips, walkways, gangways up the bank, and a windsock on the
-shore that swings and fills with the wind. They were traced with the lake at ~667 ft; with it full,
-the gangways run on up to the new shore.
-- **Boats in the slips:** about two slips in three hold a boat, about 735 in all.
-  - Power marinas mix bass, ski and wake boats, pontoons and cabin cruisers, the bigger boats more often in the bigger slips. Austin Yacht Club has sailboats with their sails furled under coloured covers (`src/world/boatModels.ts`).
-  - Within 1.5 km of the camera they are those models, one instanced mesh per kind per marina. Farther off, each marina's boats are simple boxes in one mesh.
+Each marina's docks are traced from the aerial photos (built in `src/world/docks.ts`): covered and open slips, walkways and gangways up the bank.
+- **The five named marinas** (`src/world/marinaDocks.ts`) are landmarks, with a landing challenge and a windsock on the shore that swings and fills with the wind. They were traced with the lake at ~667 ft; with it full, the gangways run on up to the new shore.
+- **31 more marinas and community docks** (`src/world/otherMarinas.ts`) were traced by hand over the 2019 state photos at 15 cm, with the lake within 0.5 m of full. Each roof has its own colour from the photo.
+  - They have no names, so a crash says "a marina dock".
+  - They're drawn merged per 4 km square: 12 meshes.
+- **Boats in the slips:** about two slips in three hold a boat, about 3,400 in all.
+  - Power marinas mix bass, ski and wake boats, pontoons and cabin cruisers, the bigger boats more often in the bigger slips (`src/world/boatModels.ts`).
+  - The sailing clubs have sailboats with their sails furled under coloured covers. Those are Austin Yacht Club, the piers at Hurst Creek's mouth, the cove by the dam and two more.
+  - Within 1.5 km of the camera they are those models, one instanced mesh per kind per marina (or square). Farther off, each one's boats are simple boxes in one mesh.
 - **Solid:** the decks are solid. The floats or a wingtip hitting one crash with its name, and every landing lane the challenges can pick keeps 30 m clear.
+  - Hurst Harbor's landing mark moved 80 m north, heading 30°, to clear the sailboat piers at Hurst Creek's mouth.
+- **Boats:** the moving boats steer round every marina. A boat with nothing in sight (in a pocket between a marina and the shore) first heads for any open water it can see.
 
 ## Boat docks
-About 2,100 private docks line the shores (`src/world/privateDocks.ts`), found on the 2019 Texas state photos by `npm run bake:docks` (`tools/bake-docks`). In January 2019 the lake stood within 0.5 m of full, so floating docks show where they sit at our level.
+About 2,000 private docks line the shores (`src/world/privateDocks.ts`), found on the 2019 Texas state photos by `npm run bake:docks` (`tools/bake-docks`). In January 2019 the lake stood within 0.5 m of full, so floating docks show where they sit at our level.
 - **Finding them:** over our water near the shore, anything clearly brighter than the water or of another colour is a structure. Patches the size and shape of a dock are kept. Boats, wakes, tree shadows and the photo's own bank are left out.
   - On three held-out 1 km² samples counted by hand (`Shared/docks-check.md`), it found 92% of the docks, and 90% of what it found were docks.
-  - Bigger patches (marinas not yet traced) go to `tools/.cache/docks/marinas.json` for tracing by hand.
+  - Bigger patches go to `tools/.cache/docks/marinas.json`; they were traced by hand into `otherMarinas.ts`, which the bake then skips.
 - **Looks:** a boathouse is a gabled roof in the photo's colour on posts over a U-shaped deck, open to the lake. An open deck is a plain platform.
   - One instanced mesh per part per 2 km tile, drawn within the buildings' range.
 - **Solid:** a dock stops the aircraft ("The floats hit a boat dock", "…a boathouse").

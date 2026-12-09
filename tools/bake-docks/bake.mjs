@@ -13,7 +13,7 @@
  *   smaller and duller, wakes too thin and ragged, and the photo's own bank (where it pokes past our
  *   shore) small and dull or beige.
  * - Bigger patches (marina rows) are listed in tools/.cache/docks/marinas.json for a person to trace;
- *   the five traced marinas (marinaDocks.ts) are skipped.
+ *   traced marinas (marinaDocks.ts, otherMarinas.ts) are skipped.
  * - A dock with a bright or coloured top is a boathouse (covered); a duller one an open deck.
  *
  * Photos: TxGIO StratMap 2019 CapArea, CC0.
@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { LAKE_ID, readTerrain } from '../bake-imagery/terrain.mjs';
 import { PHOTO_TILE, photoTile } from '../stratmap.mjs';
 import { MARINA_DOCKS } from '../../src/world/marinaDocks.ts';
+import { OTHER_MARINAS } from '../../src/world/otherMarinas.ts';
 import { encodeDocks } from '../../src/world/dockData.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -71,9 +72,9 @@ const core = grids.core;
 const levels = new Map(meta.lakes.map((l) => [l.id, l.level]));
 const N = PHOTO_TILE + 2 * MARGIN;
 
-/** The five traced marinas: within this of one of their rows, m. */
+/** The traced marinas (the landmarks' and the others): within this of one of their rows, m. */
 const TRACED_PAD = 25;
-const tracedRows = MARINA_DOCKS.flatMap((m) => m.rows);
+const tracedRows = [...MARINA_DOCKS, ...OTHER_MARINAS].flatMap((m) => m.rows);
 const inTraced = (x, z) => tracedRows.some((r) => {
   const [ax, az] = r.from, [bx, bz] = r.to, ux = bx - ax, uz = bz - az, len2 = ux * ux + uz * uz;
   const t = len2 ? Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / len2)) : 0;

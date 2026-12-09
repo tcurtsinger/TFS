@@ -23,6 +23,7 @@ import { buildDam } from './dam';
 import { MANSFIELD_DAM } from './damGeometry';
 import { Docks } from './docks';
 import { MARINA_DOCKS } from './marinaDocks';
+import { OTHER_MARINAS } from './otherMarinas';
 import { Buildings, loadBuildingData, type BuildingData } from './buildings';
 import { RoadNetwork, loadRoads, treesKeepOffRoads } from './roads';
 import { roadUniforms } from './roadShader';
@@ -170,7 +171,7 @@ export class LakeTravisWorld implements World {
     this.root.add(this.coreChunks.group, this.ringChunks.group, ...this.water.meshes, apron(ring), buildDam(terrain.dam, MANSFIELD_DAM));
     const travis = meta.lakes.find((l) => l.name === 'Lake Travis');
     if (!travis) throw new Error('terrain: no Lake Travis');
-    this.docks = new Docks(MARINA_DOCKS, travis.level, terrain);
+    this.docks = new Docks([...MARINA_DOCKS, ...OTHER_MARINAS], travis.level, terrain);
     this.docks.setEnvironment(this.sky.envMap);
     this.root.add(this.docks.group);
     this.privateDocks = dockData ? new PrivateDocks(dockData, new Map(meta.lakes.map((l) => [l.id, l.level])), level.buildingRadius) : null;

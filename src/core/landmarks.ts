@@ -54,9 +54,10 @@ const LIST: Landmark[] = [
     landing: { lat: 30.37674, lon: -97.98608, heading: 60 },
   },
   {
-    // 1,030 m ahead, 250 m behind: the bay north of the docks, which fill the channel.
+    // 1,880 m ahead, 430 m behind: the bay north of the docks, which fill the channel, clear of the
+    // sailboat piers at Hurst Creek's mouth.
     id: 'hurst-harbor', name: 'Hurst Harbor Marina', kind: 'marina', lat: 30.37688, lon: -97.96297,
-    landing: { lat: 30.38265, lon: -97.96255, heading: 55 },
+    landing: { lat: 30.38334, lon: -97.96267, heading: 30 },
   },
   {
     // 600 m ahead, 1,500 m behind.

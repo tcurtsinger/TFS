@@ -6,6 +6,7 @@ import { bakedTerrain } from './bakedTerrain.testutil';
 import { bakedDockLayout } from './bakedDocks.testutil';
 import { DECK_TOP, Docks, NEAR } from './docks';
 import { MARINA_DOCKS, type DockRow } from './marinaDocks';
+import { OTHER_MARINAS } from './otherMarinas';
 
 const DEG = Math.PI / 180;
 /** As the landing challenge flies it (activities/landingChallenge.ts). */
@@ -31,10 +32,12 @@ function rowPoints(r: DockRow): [number, number][] {
 describe('marina docks', async () => {
   const terrain = await bakedTerrain();
   const level = terrain.meta.lakes.find((l) => l.name === 'Lake Travis')!.level;
+  // The landmark marinas alone (their meshes and boats line up with MARINA_DOCKS), and every marina as the world has them.
   const docks = new Docks(MARINA_DOCKS, level, terrain);
+  const all = new Docks([...MARINA_DOCKS, ...OTHER_MARINAS], level, terrain);
   const privateDocks = await bakedDockLayout(terrain);
-  const deckAt = (x: number, z: number) => Math.max(docks.deckAt(x, z), privateDocks.deckAt(x, z));
-  // The world's surface with the docks on it (the marinas' and the private ones), as LakeTravisWorld composes it.
+  const deckAt = (x: number, z: number) => Math.max(all.deckAt(x, z), privateDocks.deckAt(x, z));
+  // The world's surface with the docks on it (every marina's and the private ones), as LakeTravisWorld composes it.
   const surface = {
     heightAt: (x: number, z: number) => Math.max(terrain.heightAt(x, z), deckAt(x, z)),
     waterLevelAt: (x: number, z: number) => {
@@ -77,7 +80,7 @@ describe('marina docks', async () => {
 
   it('puts each windsock on the shore near its docks', () => {
     for (const m of MARINA_DOCKS) {
-      const [x, z] = m.windsock;
+      const [x, z] = m.windsock!;
       expect(terrain.waterLevelAt(x, z), m.id).toBeNull();
       expect(terrain.heightAt(x, z), m.id).toBeGreaterThan(level + 1);
       const near = Math.min(...m.rows.flatMap(rowPoints).map(([px, pz]) => Math.hypot(px - x, pz - z)));
@@ -85,15 +88,16 @@ describe('marina docks', async () => {
     }
   });
 
-  it('keeps every landing lane the picker can choose 30 m off the docks, private ones too', () => {
-    // A private dock's corners and centre.
+  it('keeps every landing lane the picker can choose 30 m off the docks, every marina\'s and the private ones', () => {
+    // A private dock's corners and centre, and points over every marina row.
     const privatePts = privateDocks.footprints.flatMap((f) => [[1, 1], [1, -1], [-1, 1], [-1, -1], [0, 0]].map(([a, b]): [number, number] =>
       [f.x + f.ux * f.half * a - f.uz * f.halfWidth * b, f.z + f.uz * f.half * a + f.ux * f.halfWidth * b]));
+    const marinaPts = [...MARINA_DOCKS, ...OTHER_MARINAS].flatMap((m) => m.rows.flatMap(rowPoints));
     for (const m of MARINA_DOCKS) {
       const spot = landmark(m.id).landingAt!;
-      // With the docks solid, the marina's own heading is still open.
+      // With the docks solid, the marina's own heading is still open, and so are most of the others it may pick.
       expect(landingClear(surface, spot.x, spot.z, spot.heading, level, APPROACH), m.id).toBe(true);
-      const pts = [...m.rows.flatMap(rowPoints), ...privatePts.filter(([x, z]) => Math.hypot(x - spot.x, z - spot.z) < 600)];
+      const pts = [...marinaPts, ...privatePts].filter(([x, z]) => Math.hypot(x - spot.x, z - spot.z) < 600);
       for (const turn of [0, 180]) {
         for (let k = -30; k <= 30; k += 5) {
           const h = spot.heading + (turn + k) * DEG;
@@ -108,6 +112,53 @@ describe('marina docks', async () => {
         }
       }
     }
+  });
+
+  it('floats the other marinas on Lake Travis, their gangways running up onto dry land', () => {
+    for (const m of OTHER_MARINAS) {
+      m.rows.forEach((r, n) => {
+        if (r.kind === 'ramp') {
+          expect(terrain.waterLevelAt(...r.to), `${m.id} ramp ${n}`).toBeNull();
+          expect(terrain.heightAt(...r.to), `${m.id} ramp ${n}`).toBeGreaterThan(level);
+          return;
+        }
+        // Traced at the photos' shore, which can sit a few meters off ours: most of each row over our
+        // water, and none of it buried in the bank.
+        const pts = rowPoints(r);
+        const wet = pts.filter(([x, z]) => terrain.waterLevelAt(x, z) === level).length;
+        expect(wet / pts.length, `${m.id} row ${n}`).toBeGreaterThanOrEqual(0.75);
+        const high = Math.max(...pts.map(([x, z]) => terrain.heightAt(x, z)));
+        expect(high - level, `${m.id} row ${n}`).toBeLessThanOrEqual(1);
+      });
+    }
+  });
+
+  it('names the other marinas "a marina dock", gives them no windsock, and draws them merged by square', () => {
+    const row = OTHER_MARINAS.find((m) => m.id === 'm09')!.rows[0];
+    const x = (row.from[0] + row.to[0]) / 2, z = (row.from[1] + row.to[1]) / 2;
+    expect(all.deckAt(x, z)).toBeCloseTo(level + DECK_TOP, 6);
+    expect(all.nameAt(x, z)).toBe('a marina dock');
+    expect(docks.deckAt(x, z)).toBe(-Infinity);
+    // The landmark marinas keep their names.
+    const cw = MARINA_DOCKS.find((d) => d.id === 'crosswater')!.rows[0];
+    expect(all.nameAt((cw.from[0] + cw.to[0]) / 2, (cw.from[1] + cw.to[1]) / 2)).toBe('the Crosswater Yacht Club docks');
+    const meshes = all.group.children.filter((c) => c.name.endsWith(' docks'));
+    expect(meshes.length).toBeGreaterThan(MARINA_DOCKS.length);
+    expect(meshes.length).toBeLessThanOrEqual(MARINA_DOCKS.length + 16);
+    expect((all.group.children.at(-1) as InstancedMesh).count).toBe(MARINA_DOCKS.length);
+    let triangles = 0;
+    for (const mesh of meshes as Mesh[]) triangles += mesh.geometry.getAttribute('position').count / 3;
+    expect(triangles).toBeLessThan(600_000);
+  });
+
+  it('fills the other marinas\' slips too, with sailboats on the sailing piers', () => {
+    const extra = all.slipBoats.slice(MARINA_DOCKS.length).flat();
+    expect(extra.length).toBeGreaterThan(1_500);
+    // Hurst Creek's mouth: covered power rows and open sailboat piers, in one group.
+    const hurst = all.slipBoats.find((f) => f.some((b) => Math.hypot(b.x + 5100, b.z - 1030) < 60))!;
+    expect(hurst.some((b) => b.kind === 5)).toBe(true);
+    expect(hurst.some((b) => b.kind !== 5)).toBe(true);
+    for (const b of extra) expect(terrain.waterLevelAt(b.centre.x, b.centre.z), `${b.x}, ${b.z}`).not.toBeNull();
   });
 
   it('makes the decks solid and names them', () => {
